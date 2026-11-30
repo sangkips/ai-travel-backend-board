@@ -9,10 +9,12 @@ from shapely.geometry import Point
 from src.models.places import Place
 from src.repositories.place_repository import PlaceRepository
 from src.schemas.places import (
+    ChildSafetySummary,
     CreatePlaceInput,
     PlaceListItem,
     PlaceOut,
     compute_safety_label,
+    summarise_aspects,
 )
 
 
@@ -23,13 +25,18 @@ class PlaceService:
         self._places = place_repo
 
     async def create_place(self, data: CreatePlaceInput, created_by_id: uuid.UUID) -> PlaceOut:
-        """Add a new place to the map.
+        """Add a new place to the map, optionally inside a Parent Place.
 
         The PostGIS POINT is built from (lng, lat) per the WGS84 convention.
+        Raises ValueError if the Parent Place does not exist.
         """
+        if data.parent_place_id is not None and await self._places.get_by_id(data.parent_place_id) is None:
+            raise ValueError("Parent place not found")
         geom = from_shape(Point(data.lng, data.lat), srid=4326)
         place = Place(
             name=data.name,
+            kind=data.kind,
+            parent_place_id=data.parent_place_id,
             location=geom,
             address=data.address,
             city=data.city,
@@ -72,6 +79,45 @@ class PlaceService:
         )
         return [self._to_list_item(row["place"], distance_km=row["distance_km"]) for row in rows]
 
+    async def set_parent_place(
+        self,
+        place_id: uuid.UUID,
+        parent_place_id: uuid.UUID | None,
+        user_id: uuid.UUID,
+    ) -> PlaceOut:
+        """Move a place into a Parent Place, or to the top level when None.
+
+        Only the place's Discoverer may move it (Moderators will too, later).
+        Raises ValueError if either place is missing, the user isn't the
+        Discoverer, or the move would put the place inside itself.
+        """
+        place = await self._places.get_by_id(place_id)
+        if place is None:
+            raise ValueError("Place not found")
+        if place.created_by_id != user_id:
+            raise ValueError("Only the place's Discoverer can move it")
+        if parent_place_id is not None:
+            if await self._places.get_by_id(parent_place_id) is None:
+                raise ValueError("Parent place not found")
+            if parent_place_id == place_id or place_id in await self._places.get_ancestor_ids(parent_place_id):
+                raise ValueError("A place cannot end up inside itself")
+        await self._places.set_parent(place_id, parent_place_id)
+        moved = await self._places.get_by_id(place_id)
+        assert moved is not None
+        return self._to_place_out(moved, current_user_id=user_id)
+
+    async def get_child_places(self, place_id: uuid.UUID) -> list[PlaceListItem]:
+        """Return the Places sitting directly inside a place."""
+        return [self._to_list_item(c) for c in await self._places.get_children(place_id)]
+
+    async def get_child_safety_summary(self, place_id: uuid.UUID) -> ChildSafetySummary:
+        """Count a place's Child Places by Safety Label (their ratings never roll up)."""
+        summary = ChildSafetySummary()
+        for child in await self.get_child_places(place_id):
+            field = child.safety_label.value.lower()
+            setattr(summary, field, getattr(summary, field) + 1)
+        return summary
+
     async def get_my_places(self, user_id: uuid.UUID) -> list[PlaceListItem]:
         """Return all places added by the authenticated user."""
         places = await self._places.get_by_creator(user_id)
@@ -94,6 +140,7 @@ class PlaceService:
         return PlaceListItem(
             id=place.id,
             name=place.name,
+            kind=place.kind,
             lat=lat,
             lng=lng,
             city=place.city,
@@ -101,6 +148,8 @@ class PlaceService:
             average_safety_score=place.average_safety_score,
             safety_label=compute_safety_label(place.average_safety_score, place.safety_rating_count),
             total_reviews=place.total_reviews,
+            aspects=summarise_aspects(place),
+            parent_place_id=place.parent_place_id,
             dominant_tourism_type=place.dominant_tourism_type,
             distance_km=distance_km,
             created_at=place.created_at,
@@ -111,6 +160,7 @@ class PlaceService:
         return PlaceOut(
             id=place.id,
             name=place.name,
+            kind=place.kind,
             lat=lat,
             lng=lng,
             address=place.address,
@@ -119,6 +169,8 @@ class PlaceService:
             average_safety_score=place.average_safety_score,
             safety_label=compute_safety_label(place.average_safety_score, place.safety_rating_count),
             total_reviews=place.total_reviews,
+            aspects=summarise_aspects(place),
+            parent_place_id=place.parent_place_id,
             dominant_tourism_type=place.dominant_tourism_type,
             distance_km=None,
             created_at=place.created_at,

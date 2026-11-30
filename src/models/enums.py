@@ -26,10 +26,35 @@ class TourismType(enum.StrEnum):
     RELAXATION = "RELAXATION"
 
 
+class Aspect(enum.StrEnum):
+    """A fixed dimension a Place is rated on (see GLOSSARY.md). Safety is mandatory."""
+
+    SAFETY = "SAFETY"
+    FOOD = "FOOD"
+    CLEANLINESS = "CLEANLINESS"
+    VALUE = "VALUE"
+    ACCESSIBILITY = "ACCESSIBILITY"
+    TRANSPORT = "TRANSPORT"
+
+
+class PlaceKind(enum.StrEnum):
+    """What sort of Place it is (see GLOSSARY.md). Distinct from TourismType."""
+
+    PARK_RESERVE = "PARK_RESERVE"
+    CAMP_LODGE = "CAMP_LODGE"
+    HOTEL = "HOTEL"
+    RESTAURANT = "RESTAURANT"
+    BEACH = "BEACH"
+    ATTRACTION = "ATTRACTION"
+    MARKET = "MARKET"
+    VIEWPOINT = "VIEWPOINT"
+    OTHER = "OTHER"
+
+
 class SafetyLabel(enum.StrEnum):
     """Derived safety label computed from a place's counted Safety ratings."""
 
     SAFE = "SAFE"  # avg >= 4.0
     CAUTION = "CAUTION"  # avg >= 2.5
     AVOID = "AVOID"  # avg <  2.5
-    UNRATED = "UNRATED"  # fewer than MIN_SAFETY_RATINGS ratings
+    UNRATED = "UNRATED"  # fewer than MIN_ASPECT_RATINGS ratings

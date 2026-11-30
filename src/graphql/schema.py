@@ -19,7 +19,7 @@ from strawberry.types import Info
 from graphql import GraphQLError
 from src.events import place_security_channel, review_added_channel, subscribe
 from src.graphql.context import user_from_context
-from src.models.enums import SafetyLabel, TourismType, UserRole
+from src.models.enums import Aspect, PlaceKind, SafetyLabel, TourismType, UserRole
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
@@ -43,6 +43,8 @@ from src.services.vote_service import VoteService
 # ---------------------------------------------------------------------------
 GQLUserRole = strawberry.enum(UserRole)
 GQLTourismType = strawberry.enum(TourismType)
+GQLPlaceKind = strawberry.enum(PlaceKind)
+GQLAspect = strawberry.enum(Aspect)
 GQLSafetyLabel = strawberry.enum(SafetyLabel)
 
 
@@ -62,11 +64,31 @@ class GQLUser:
 
 
 @strawberry.type
+class GQLAspectSummary:
+    """A place's standing in one Aspect; ``average`` is null until enough people rated it."""
+
+    aspect: GQLAspect  # type: ignore[valid-type]
+    average: float | None
+    rating_count: int
+
+
+@strawberry.type
+class GQLChildSafetySummary:
+    """How many of a place's Child Places carry each Safety Label."""
+
+    safe: int
+    caution: int
+    avoid: int
+    unrated: int
+
+
+@strawberry.type
 class GQLPlace:
     """A named, geolocated place with aggregated safety data."""
 
     id: strawberry.ID
     name: str
+    kind: GQLPlaceKind  # type: ignore[valid-type]
     lat: float
     lng: float
     address: str | None
@@ -75,12 +97,34 @@ class GQLPlace:
     average_safety_score: float
     safety_label: GQLSafetyLabel  # type: ignore[valid-type]
     total_reviews: int
+    aspects: list[GQLAspectSummary]
     dominant_tourism_type: GQLTourismType | None  # type: ignore[valid-type]
     created_by_id: strawberry.ID | None
     is_discovered_by_me: bool
     last_review_at: datetime | None
     created_at: datetime
     distance_km: float | None = None  # Only set by nearby_places
+    parent_place_id: strawberry.Private[uuid.UUID | None] = None
+
+    @strawberry.field
+    async def parent_place(self, info: Info) -> GQLPlace | None:
+        """The Place this one sits inside, if any."""
+        if self.parent_place_id is None:
+            return None
+        parent = await PlaceService(PlaceRepository(info.context["db"])).get_place(self.parent_place_id)
+        return _gql_place(parent) if parent else None
+
+    @strawberry.field
+    async def child_places(self, info: Info) -> list[GQLPlace]:
+        """The Places sitting directly inside this one."""
+        children = await PlaceService(PlaceRepository(info.context["db"])).get_child_places(uuid.UUID(self.id))
+        return [_gql_place(c) for c in children]
+
+    @strawberry.field
+    async def child_safety_summary(self, info: Info) -> GQLChildSafetySummary:
+        """Child Places counted by Safety Label; their ratings never roll up into this place."""
+        summary = await PlaceService(PlaceRepository(info.context["db"])).get_child_safety_summary(uuid.UUID(self.id))
+        return GQLChildSafetySummary(**summary.model_dump())
 
 
 @strawberry.type
@@ -96,6 +140,11 @@ class GQLReview:
     tourism_type: GQLTourismType  # type: ignore[valid-type]
     text: str | None
     visited_on: date
+    food_rating: int | None
+    cleanliness_rating: int | None
+    value_rating: int | None
+    accessibility_rating: int | None
+    transport_rating: int | None
     upvote_count: int
     downvote_count: int
     my_vote: bool | None
@@ -152,6 +201,8 @@ class CreatePlaceInput:
     name: str
     lat: float
     lng: float
+    kind: GQLPlaceKind  # type: ignore[valid-type]
+    parent_place_id: uuid.UUID | None = None  # the Place this one sits inside
     address: str | None = None
     city: str | None = None
     country: str | None = None
@@ -166,6 +217,11 @@ class CreateReviewInput:
     tourism_type: GQLTourismType  # type: ignore[valid-type]
     text: str | None = None
     visited_on: date | None = None  # defaults to today; can't be in the future
+    food_rating: int | None = None  # each optional Aspect Rating is 1–5
+    cleanliness_rating: int | None = None
+    value_rating: int | None = None
+    accessibility_rating: int | None = None
+    transport_rating: int | None = None
 
 
 @strawberry.input
@@ -219,6 +275,7 @@ def _gql_place(p) -> GQLPlace:
     return GQLPlace(
         id=strawberry.ID(str(p.id)),
         name=p.name,
+        kind=p.kind,
         lat=p.lat,
         lng=p.lng,
         address=getattr(p, "address", None),
@@ -227,12 +284,14 @@ def _gql_place(p) -> GQLPlace:
         average_safety_score=p.average_safety_score,
         safety_label=p.safety_label,
         total_reviews=p.total_reviews,
+        aspects=[GQLAspectSummary(aspect=a.aspect, average=a.average, rating_count=a.rating_count) for a in p.aspects],
         dominant_tourism_type=p.dominant_tourism_type,
         created_by_id=strawberry.ID(str(created_by)) if created_by else None,
         is_discovered_by_me=getattr(p, "is_discovered_by_me", False),
         last_review_at=getattr(p, "last_review_at", None),
         created_at=p.created_at,
         distance_km=getattr(p, "distance_km", None),
+        parent_place_id=p.parent_place_id,
     )
 
 
@@ -247,6 +306,11 @@ def _gql_review(r) -> GQLReview:
         tourism_type=r.tourism_type,
         text=r.text,
         visited_on=r.visited_on,
+        food_rating=r.food_rating,
+        cleanliness_rating=r.cleanliness_rating,
+        value_rating=r.value_rating,
+        accessibility_rating=r.accessibility_rating,
+        transport_rating=r.transport_rating,
         upvote_count=r.upvote_count,
         downvote_count=r.downvote_count,
         my_vote=r.my_vote,
@@ -421,12 +485,30 @@ class Mutation:
                     name=data.name,
                     lat=data.lat,
                     lng=data.lng,
+                    kind=data.kind,
+                    parent_place_id=data.parent_place_id,
                     address=data.address,
                     city=data.city,
                     country=data.country,
                 ),
                 created_by_id=user["user_id"],
             )
+        except ValueError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return _gql_place(place)
+
+    @strawberry.mutation
+    async def set_parent_place(
+        self,
+        info: Info,
+        place_id: uuid.UUID,
+        parent_place_id: uuid.UUID | None,
+    ) -> GQLPlace:
+        """Move a place into a Parent Place, or to the top level with null (Discoverer only)."""
+        user = _require_user(info)
+        service = PlaceService(PlaceRepository(info.context["db"]))
+        try:
+            place = await service.set_parent_place(place_id, parent_place_id, user_id=user["user_id"])
         except ValueError as exc:
             raise GraphQLError(str(exc)) from exc
         return _gql_place(place)
@@ -449,6 +531,11 @@ class Mutation:
                     tourism_type=data.tourism_type,
                     text=data.text,
                     visited_on=data.visited_on,
+                    food_rating=data.food_rating,
+                    cleanliness_rating=data.cleanliness_rating,
+                    value_rating=data.value_rating,
+                    accessibility_rating=data.accessibility_rating,
+                    transport_rating=data.transport_rating,
                 ),
                 author_id=user["user_id"],
                 author_role=user["role"],

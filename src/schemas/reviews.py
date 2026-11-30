@@ -16,6 +16,11 @@ class CreateReviewInput(BaseModel):
     tourism_type: TourismType
     text: str | None = None
     visited_on: date | None = Field(None, description="Day of the visit; defaults to today")
+    food_rating: int | None = Field(None, ge=1, le=5)
+    cleanliness_rating: int | None = Field(None, ge=1, le=5)
+    value_rating: int | None = Field(None, ge=1, le=5)
+    accessibility_rating: int | None = Field(None, ge=1, le=5)
+    transport_rating: int | None = Field(None, ge=1, le=5)
 
     @field_validator("visited_on")
     @classmethod
@@ -38,12 +43,26 @@ class ReviewOut(BaseModel):
     tourism_type: TourismType
     text: str | None
     visited_on: date
+    food_rating: int | None = None
+    cleanliness_rating: int | None = None
+    value_rating: int | None = None
+    accessibility_rating: int | None = None
+    transport_rating: int | None = None
     upvote_count: int
     downvote_count: int
     my_vote: bool | None = None  # True=upvoted, False=downvoted, None=no vote
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def from_review(cls, review: object, my_vote: bool | None = None) -> "ReviewOut":
+        """Map a Review row to its API shape; every column field is copied automatically.
+
+        ``author_name`` is populated by a join in v2.
+        """
+        copied = {f: getattr(review, f) for f in cls.model_fields if f not in ("author_name", "my_vote")}
+        return cls(**copied, author_name=None, my_vote=my_vote)
 
 
 class VoteInput(BaseModel):
