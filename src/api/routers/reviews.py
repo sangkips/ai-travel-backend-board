@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from src.api.dependencies import get_current_user, get_review_service, get_vote_service
-from src.schemas.reviews import CreateReviewInput, ReviewOut, VoteInput
+from src.schemas.reviews import CreateReviewInput, RestCreateReviewInput, RestReviewOut, ReviewOut, VoteInput
 from src.services.review_service import ReviewService
 from src.services.vote_service import VoteService
 
@@ -14,12 +14,12 @@ router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 @router.post(
     "",
-    response_model=ReviewOut,
+    response_model=RestReviewOut,
     status_code=status.HTTP_201_CREATED,
     summary="Submit a safety review for a place",
 )
 async def create_review(
-    body: CreateReviewInput,
+    body: RestCreateReviewInput,
     current_user: dict = Depends(get_current_user),
     service: ReviewService = Depends(get_review_service),
 ) -> ReviewOut:
@@ -31,7 +31,7 @@ async def create_review(
     """
     try:
         return await service.create_review(
-            data=body,
+            data=CreateReviewInput(**body.model_dump()),
             author_id=current_user["user_id"],
             author_role=current_user["role"],
         )
@@ -41,7 +41,7 @@ async def create_review(
 
 @router.get(
     "",
-    response_model=list[ReviewOut],
+    response_model=list[RestReviewOut],
     summary="List reviews for a place",
 )
 async def list_reviews(
@@ -57,7 +57,7 @@ async def list_reviews(
 
 @router.get(
     "/mine",
-    response_model=list[ReviewOut],
+    response_model=list[RestReviewOut],
     summary="List the authenticated user's own reviews",
 )
 async def my_reviews(
@@ -70,7 +70,7 @@ async def my_reviews(
 
 @router.post(
     "/{review_id}/vote",
-    response_model=ReviewOut,
+    response_model=RestReviewOut,
     summary="Upvote or downvote a review",
 )
 async def vote_review(

@@ -31,7 +31,8 @@ GraphQL resolver (src/graphql/schema.py) or REST router (src/api/routers/)
 
 - **GraphQL is the primary API** (mobile clients). New features are GraphQL-only; the REST place/review endpoints are frozen, and REST stays for auth, health, and anything awkward over GraphQL.
 - Services hold business logic and return Pydantic schemas (`src/schemas/`); only repositories touch `AsyncSession` or Valkey. REST wiring goes in `src/api/dependencies.py`; GraphQL resolvers build services from `info.context`.
-- Place aggregates (average safety, counted ratings, dominant tourism type) are denormalised onto `places` and recomputed by `PlaceRepository.refresh_aggregates` after each Review. The Safety Label is derived at read time by `compute_safety_label` in `src/schemas/places.py`.
+- Place aggregates (each Aspect's average and counted ratings, dominant tourism type) are denormalised onto `places` and recomputed by `PlaceRepository.refresh_aggregates` after each Review; every Aspect is counted by the same rules. `src/models/aspects.py` maps each Aspect to its columns, so adding an Aspect means a migration plus one enum value. The Safety Label is derived at read time by `compute_safety_label` in `src/schemas/places.py`.
+- GraphQL resolves sibling fields concurrently on one request session; `SerializedAsyncSession` (`src/database.py`) queues its operations so that is safe without extra connections. Nested or list fields that query must batch through per-request DataLoaders (`src/graphql/loaders.py`); never one query per item.
 - Real-time events (`src/events.py`) use Valkey pub/sub for GraphQL subscriptions: a new review for the Discoverer, and Safety Label changes for watchers.
 
 ## Configuration

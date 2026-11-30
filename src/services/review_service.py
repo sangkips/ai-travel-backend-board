@@ -72,6 +72,11 @@ class ReviewService:
             tourism_type=data.tourism_type,
             text=data.text,
             visited_on=data.visited_on or date.today(),
+            food_rating=data.food_rating,
+            cleanliness_rating=data.cleanliness_rating,
+            value_rating=data.value_rating,
+            accessibility_rating=data.accessibility_rating,
+            transport_rating=data.transport_rating,
         )
         review = await self._reviews.create(review)
 
@@ -140,17 +145,4 @@ class ReviewService:
 
     @staticmethod
     def _to_out(review: Review) -> ReviewOut:
-        return ReviewOut(
-            id=review.id,
-            place_id=review.place_id,
-            author_id=review.author_id,
-            author_name=None,  # Populated by join in v2
-            role_at_time=review.role_at_time,
-            safety_score=review.safety_score,
-            tourism_type=review.tourism_type,
-            text=review.text,
-            visited_on=review.visited_on,
-            upvote_count=review.upvote_count,
-            downvote_count=review.downvote_count,
-            created_at=review.created_at,
-        )
+        return ReviewOut.from_review(review)

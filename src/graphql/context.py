@@ -5,6 +5,7 @@ GraphQL resolver via ``info.context``. Resolvers access them as:
 
     db: AsyncSession = info.context["db"]
     user: dict | None = info.context["current_user"]  # None if unauthenticated
+    loaders: PlaceLoaders = info.context["place_loaders"]  # for nested place fields
 """
 
 import uuid
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from src.database import get_db
+from src.graphql.loaders import PlaceLoaders
 from src.services.auth_service import decode_token
 from src.valkey_client import get_valkey
 
@@ -47,7 +49,12 @@ async def get_graphql_context(
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
     current_user = _user_from_token(token) if scheme.lower() == "bearer" else None
-    return {"db": db, "current_user": current_user, "valkey": valkey}
+    return {
+        "db": db,
+        "current_user": current_user,
+        "valkey": valkey,
+        "place_loaders": PlaceLoaders(db, current_user["user_id"] if current_user else None),
+    }
 
 
 def user_from_context(context: dict) -> dict | None:

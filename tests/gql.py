@@ -31,12 +31,19 @@ async def sign_up(client: httpx.AsyncClient, role: str = "TOURIST") -> str:
     return d["signUp"]["accessToken"]
 
 
-async def create_place(client: httpx.AsyncClient, token: str) -> str:
+async def create_place(
+    client: httpx.AsyncClient,
+    token: str,
+    kind: str = "ATTRACTION",
+    parent_place_id: str | None = None,
+) -> str:
     """Add a uniquely-named place and return its id."""
     tag = uuid.uuid4().hex[:10]
+    parent = f', parentPlaceId: "{parent_place_id}"' if parent_place_id else ""
     d = await data(
         client,
-        f'mutation {{ createPlace(data: {{name: "Place {tag}", lat: -1.5, lng: 35.1}}) {{ id }} }}',
+        f'mutation {{ createPlace(data: {{name: "Place {tag}", lat: -1.5, lng: 35.1,'
+        f" kind: {kind}{parent}}}) {{ id }} }}",
         token=token,
     )
     return d["createPlace"]["id"]
@@ -48,13 +55,18 @@ async def review(
     place_id: str,
     safety: int,
     visited_on: str | None = None,
+    **aspect_ratings: int,
 ) -> None:
-    """Submit a review with the given Safety rating (and optional visit date)."""
+    """Submit a review with a Safety rating, optional visit date, and other Aspect Ratings.
+
+    Aspect Ratings are passed by GraphQL field name, e.g. ``foodRating=4``.
+    """
     visited = f', visitedOn: "{visited_on}"' if visited_on else ""
+    others = "".join(f", {field}: {value}" for field, value in aspect_ratings.items())
     await data(
         client,
         f'mutation {{ createReview(data: {{placeId: "{place_id}", safetyScore: {safety},'
-        f" tourismType: NATURE{visited}}}) {{ id }} }}",
+        f" tourismType: NATURE{visited}{others}}}) {{ id }} }}",
         token=token,
     )
 
@@ -66,3 +78,13 @@ async def place_safety(client: httpx.AsyncClient, place_id: str) -> dict:
         f'{{ place(placeId: "{place_id}") {{ safetyLabel averageSafetyScore }} }}',
     )
     return d["place"]
+
+
+async def place_aspect(client: httpx.AsyncClient, place_id: str, aspect: str) -> dict:
+    """Return ``{"average": ..., "ratingCount": ...}`` for one Aspect of a place."""
+    d = await data(
+        client,
+        f'{{ place(placeId: "{place_id}") {{ aspects {{ aspect average ratingCount }} }} }}',
+    )
+    found = next(a for a in d["place"]["aspects"] if a["aspect"] == aspect)
+    return {"average": found["average"], "ratingCount": found["ratingCount"]}

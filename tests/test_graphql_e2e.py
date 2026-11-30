@@ -84,7 +84,7 @@ async def test_full_graphql_flow(client: httpx.AsyncClient):
     pname = f"Watamu Beach {SUFFIX}"
     d = await _data(
         client,
-        f'mutation {{ createPlace(data: {{name: "{pname}", lat: -3.35, lng: 40.02,'
+        f'mutation {{ createPlace(data: {{name: "{pname}", lat: -3.35, lng: 40.02, kind: BEACH,'
         f' city: "Watamu", country: "Kenya"}}) {{ id name safetyLabel isDiscoveredByMe }} }}',
         token=guide,
     )
@@ -95,7 +95,7 @@ async def test_full_graphql_flow(client: httpx.AsyncClient):
 
     await _expect_error(
         client,
-        f'mutation {{ createPlace(data: {{name: "{pname} x", lat: 0, lng: 0}}) {{ id }} }}',
+        f'mutation {{ createPlace(data: {{name: "{pname} x", lat: 0, lng: 0, kind: BEACH}}) {{ id }} }}',
     )
 
     # 5. Fetch by id, spatial nearby search, and "my places".

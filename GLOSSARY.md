@@ -47,7 +47,7 @@ One fixed dimension a Place can be rated on: Safety, Food, Cleanliness, Value, A
 _Avoid_: Category, criterion, dimension
 
 **Aspect Rating**:
-A 1–5 score for a single Aspect within a Review. Every rating counts equally, whatever the reviewer's role or votes.
+A 1–5 score for a single Aspect within a Review. Every rating counts equally, whatever the reviewer's role or votes. For each Aspect, only a user's latest rating of it counts, and the same freshness and minimum-ratings rules as the Safety Label apply.
 _Avoid_: Score, stars
 
 **Vote**:

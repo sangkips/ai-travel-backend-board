@@ -6,7 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from src.api.dependencies import get_current_user, get_place_service
 from src.models.enums import TourismType
-from src.schemas.places import CreatePlaceInput, PlaceListItem, PlaceOut
+from src.schemas.places import (
+    CreatePlaceInput,
+    PlaceListItem,
+    PlaceOut,
+    RestCreatePlaceInput,
+    RestPlaceListItem,
+    RestPlaceOut,
+)
 from src.services.place_service import PlaceService
 
 router = APIRouter(prefix="/places", tags=["places"])
@@ -14,22 +21,22 @@ router = APIRouter(prefix="/places", tags=["places"])
 
 @router.post(
     "",
-    response_model=PlaceOut,
+    response_model=RestPlaceOut,
     status_code=status.HTTP_201_CREATED,
     summary="Add a new place to the map",
 )
 async def create_place(
-    body: CreatePlaceInput,
+    body: RestCreatePlaceInput,
     current_user: dict = Depends(get_current_user),
     service: PlaceService = Depends(get_place_service),
 ) -> PlaceOut:
     """Add a new named location. The creator receives notifications when others review it."""
-    return await service.create_place(body, created_by_id=current_user["user_id"])
+    return await service.create_place(CreatePlaceInput(**body.model_dump()), created_by_id=current_user["user_id"])
 
 
 @router.get(
     "/nearby",
-    response_model=list[PlaceListItem],
+    response_model=list[RestPlaceListItem],
     summary="Find places near a GPS coordinate",
 )
 async def nearby_places(
@@ -61,7 +68,7 @@ async def nearby_places(
 
 @router.get(
     "/mine",
-    response_model=list[PlaceListItem],
+    response_model=list[RestPlaceListItem],
     summary="List places added by the authenticated user",
 )
 async def my_places(
@@ -74,7 +81,7 @@ async def my_places(
 
 @router.get(
     "/{place_id}",
-    response_model=PlaceOut,
+    response_model=RestPlaceOut,
     summary="Get full details for a single place",
 )
 async def get_place(

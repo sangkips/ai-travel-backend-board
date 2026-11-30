@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
-from src.models.enums import TourismType
+from src.models.enums import PlaceKind, TourismType
 
 if TYPE_CHECKING:
     from src.models.notifications import Notification
@@ -41,6 +41,10 @@ class Place(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False, index=True)
 
+    kind: Mapped[PlaceKind] = mapped_column(
+        Enum(PlaceKind, name="place_kind"), default=PlaceKind.OTHER, server_default="OTHER", nullable=False
+    )
+
     # PostGIS POINT(lng lat), SRID 4326 (WGS84)
     location: Mapped[Any] = mapped_column(Geometry("POINT", srid=4326), nullable=False)
 
@@ -48,6 +52,12 @@ class Place(Base):
     address: Mapped[str | None] = mapped_column(String, nullable=True)
     city: Mapped[str | None] = mapped_column(String, nullable=True)
     country: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    # The Place this one sits inside (e.g. a camp inside a national reserve).
+    # Ratings never roll up into the parent (docs/adr/0001).
+    parent_place_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("places.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     # Who added this place (the "discoverer")
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -60,6 +70,18 @@ class Place(Base):
     average_safety_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     safety_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     total_reviews: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Other Aspects, counted by the same rules as Safety (see ASPECT_COLUMNS)
+    food_average: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    food_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    cleanliness_average: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    cleanliness_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    value_average: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    value_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    accessibility_average: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    accessibility_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    transport_average: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    transport_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     dominant_tourism_type: Mapped[TourismType | None] = mapped_column(
         Enum(TourismType, name="tourism_type"), nullable=True
     )

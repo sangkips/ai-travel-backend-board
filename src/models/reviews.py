@@ -64,6 +64,29 @@ class Review(Base):
         nullable=False,
     )
 
+    # Optional Aspect Ratings (1–5); NULL means the reviewer didn't rate it
+    food_rating: Mapped[int | None] = mapped_column(
+        SmallInteger, CheckConstraint("food_rating BETWEEN 1 AND 5", name="chk_food_rating"), nullable=True
+    )
+    cleanliness_rating: Mapped[int | None] = mapped_column(
+        SmallInteger,
+        CheckConstraint("cleanliness_rating BETWEEN 1 AND 5", name="chk_cleanliness_rating"),
+        nullable=True,
+    )
+    value_rating: Mapped[int | None] = mapped_column(
+        SmallInteger, CheckConstraint("value_rating BETWEEN 1 AND 5", name="chk_value_rating"), nullable=True
+    )
+    accessibility_rating: Mapped[int | None] = mapped_column(
+        SmallInteger,
+        CheckConstraint("accessibility_rating BETWEEN 1 AND 5", name="chk_accessibility_rating"),
+        nullable=True,
+    )
+    transport_rating: Mapped[int | None] = mapped_column(
+        SmallInteger,
+        CheckConstraint("transport_rating BETWEEN 1 AND 5", name="chk_transport_rating"),
+        nullable=True,
+    )
+
     # Primary tourism classification for this review
     tourism_type: Mapped[TourismType] = mapped_column(Enum(TourismType, name="tourism_type"), nullable=False)
 
