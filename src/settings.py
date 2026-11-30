@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     VALKEY_URL: str
     SECRET_KEY: str = "change-me-in-production"  # Override via env var
 
+    # Automated Check (docs/adr/0002). "fake" approves everything: dev/test only.
+    MODERATION_PROVIDER: Literal["fake", "gemini"] = "fake"
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str | None = None  # a current model id from Google AI Studio
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # Rewrite docker service hostnames to localhost when not in Docker,
@@ -54,6 +59,10 @@ class Settings(BaseSettings):
         if os.getenv("DOCKER_ENV") != "true":
             self.DATABASE_URL = rewrite_host(self.DATABASE_URL, "postgres")
             self.VALKEY_URL = rewrite_host(self.VALKEY_URL, "valkey")
+        if self.MODERATION_PROVIDER == "fake" and self.ENVIRONMENT in ("staging", "prod"):
+            raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini in staging/prod")
+        if self.MODERATION_PROVIDER == "gemini" and not (self.GEMINI_API_KEY and self.GEMINI_MODEL):
+            raise ValueError("MODERATION_PROVIDER=gemini needs GEMINI_API_KEY and GEMINI_MODEL")
 
     model_config = SettingsConfigDict(
         env_file=get_env_file(),

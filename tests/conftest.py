@@ -58,3 +58,53 @@ async def client(db_schema, valkey_up):
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
         yield c
+
+
+class ScriptedChecker:
+    """A stand-in Automated Check whose verdict each test chooses."""
+
+    def __init__(self) -> None:
+        self.outcome = "APPROVED"
+        self.reason: str | None = None
+        self.checked_texts: list[str] = []
+        self.delay = 0.0
+
+    def approve(self) -> None:
+        self.outcome, self.reason = "APPROVED", None
+
+    def reject(self, reason: str) -> None:
+        self.outcome, self.reason = "REJECTED", reason
+
+    def needs_review(self, reason: str) -> None:
+        self.outcome, self.reason = "NEEDS_REVIEW", reason
+
+    def fail(self) -> None:
+        self.outcome, self.reason = "UNAVAILABLE", None
+
+    def explode(self) -> None:
+        """Fail with an unexpected error rather than CheckUnavailableError."""
+        self.outcome, self.reason = "EXPLODE", None
+
+    async def check(self, text: str):
+        import asyncio
+
+        from src.models.enums import ModerationStatus
+        from src.moderation.checker import CheckUnavailableError, Verdict
+
+        self.checked_texts.append(text)
+        await asyncio.sleep(self.delay)
+        if self.outcome == "EXPLODE":
+            raise RuntimeError("scripted surprise")
+        if self.outcome == "UNAVAILABLE":
+            raise CheckUnavailableError("scripted outage")
+        return Verdict(ModerationStatus(self.outcome), self.reason)
+
+
+@pytest_asyncio.fixture
+async def checker(monkeypatch):
+    """Replace the Automated Check with a ScriptedChecker for one test."""
+    import src.moderation
+
+    scripted = ScriptedChecker()
+    monkeypatch.setattr(src.moderation, "get_checker", lambda: scripted)
+    yield scripted

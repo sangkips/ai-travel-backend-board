@@ -20,7 +20,7 @@ from strawberry.types import Info
 from graphql import GraphQLError
 from src.events import place_security_channel, review_added_channel, subscribe
 from src.graphql.context import user_from_context
-from src.models.enums import Aspect, PlaceKind, SafetyLabel, TourismType, UserRole
+from src.models.enums import Aspect, ModerationStatus, PlaceKind, SafetyLabel, TourismType, UserRole
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
@@ -46,6 +46,7 @@ GQLUserRole = strawberry.enum(UserRole)
 GQLTourismType = strawberry.enum(TourismType)
 GQLPlaceKind = strawberry.enum(PlaceKind)
 GQLAspect = strawberry.enum(Aspect)
+GQLModerationStatus = strawberry.enum(ModerationStatus)
 GQLSafetyLabel = strawberry.enum(SafetyLabel)
 
 
@@ -146,6 +147,8 @@ class GQLReview:
     value_rating: int | None
     accessibility_rating: int | None
     transport_rating: int | None
+    moderation_status: GQLModerationStatus  # type: ignore[valid-type]
+    moderation_reason: str | None
     upvote_count: int
     downvote_count: int
     my_vote: bool | None
@@ -312,6 +315,8 @@ def _gql_review(r) -> GQLReview:
         value_rating=r.value_rating,
         accessibility_rating=r.accessibility_rating,
         transport_rating=r.transport_rating,
+        moderation_status=r.moderation_status,
+        moderation_reason=r.moderation_reason,
         upvote_count=r.upvote_count,
         downvote_count=r.downvote_count,
         my_vote=r.my_vote,
@@ -397,13 +402,16 @@ class Query:
         limit: int = 20,
         offset: int = 0,
     ) -> list[GQLReview]:
-        """Return reviews for a place, newest first."""
+        """Return a place's Approved reviews (plus your own in any status), newest first."""
+        user = info.context.get("current_user")
         service = ReviewService(
             ReviewRepository(info.context["db"]),
             PlaceRepository(info.context["db"]),
             NotificationRepository(info.context["db"]),
         )
-        reviews = await service.get_place_reviews(uuid.UUID(place_id), limit=limit, offset=offset)
+        reviews = await service.get_place_reviews(
+            uuid.UUID(place_id), limit=limit, offset=offset, viewer_id=user["user_id"] if user else None
+        )
         return [_gql_review(r) for r in reviews]
 
     @strawberry.field
@@ -415,8 +423,8 @@ class Query:
             PlaceRepository(info.context["db"]),
             NotificationRepository(info.context["db"]),
         )
-        reviews = await service.get_my_reviews(user["user_id"])
-        return [_gql_review(r) for r in reviews[:limit]]
+        reviews = await service.get_my_reviews(user["user_id"], limit=limit)
+        return [_gql_review(r) for r in reviews]
 
     @strawberry.field
     async def my_places(self, info: Info) -> list[GQLPlace]:

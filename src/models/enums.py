@@ -26,6 +26,15 @@ class TourismType(enum.StrEnum):
     RELAXATION = "RELAXATION"
 
 
+class ModerationStatus(enum.StrEnum):
+    """Where a Review stands in moderation (see GLOSSARY.md). Only APPROVED is public."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+
+
 class Aspect(enum.StrEnum):
     """A fixed dimension a Place is rated on (see GLOSSARY.md). Safety is mandatory."""
 

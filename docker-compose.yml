@@ -42,6 +42,48 @@ services:
     env_file:
       - ${ENV_FILE:-.env.dev}
 
+  # Background Automated Checks and the sweeper/nightly tasks (src/worker.py).
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-dev}
+      - DOCKER_ENV=true
+    depends_on:
+      fastapi:
+        condition: service_healthy  # healthy only once its entrypoint has applied migrations
+    networks:
+      - travel_net
+    volumes:
+      - .:/app
+    entrypoint: ["uv", "run", "taskiq", "worker", "src.worker:broker"]
+    healthcheck:
+      disable: true  # the image's healthcheck probes the API port
+    env_file:
+      - ${ENV_FILE:-.env.dev}
+
+  # Queues the scheduled tasks (sweeper every minute, rating refresh nightly). Run exactly one.
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-dev}
+      - DOCKER_ENV=true
+    depends_on:
+      fastapi:
+        condition: service_healthy
+    networks:
+      - travel_net
+    volumes:
+      - .:/app
+    entrypoint: ["uv", "run", "taskiq", "scheduler", "src.worker:scheduler"]
+    healthcheck:
+      disable: true
+    env_file:
+      - ${ENV_FILE:-.env.dev}
+
   valkey:
     image: valkey/valkey:7.2-alpine
     ports:

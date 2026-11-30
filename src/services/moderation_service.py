@@ -1,0 +1,131 @@
+"""Moderation service – runs the Automated Check on Reviews and publishes approved ones.
+
+Flow (docs/adr/0002): a Review is created PENDING. A Review without text has
+nothing to screen and is approved at once; otherwise the worker runs
+``check_review``. Approval is the moment a Review starts to count: place
+aggregates are refreshed, the Discoverer is notified, and live events fire.
+"""
+
+import logging
+import uuid
+from datetime import datetime, timedelta
+
+from src.models.enums import ModerationStatus
+from src.models.notifications import Notification
+from src.models.reviews import Review
+from src.moderation.checker import CheckUnavailableError, ContentChecker
+from src.repositories.events_repository import EventsRepository
+from src.repositories.notification_repository import NotificationRepository
+from src.repositories.place_repository import PlaceRepository
+from src.repositories.review_repository import ReviewRepository
+from src.schemas.places import compute_safety_label
+from src.schemas.reviews import ReviewOut
+
+logger = logging.getLogger(__name__)
+
+# After this long without a successful check, a Moderator takes over.
+GIVE_UP_AFTER = timedelta(hours=24)
+# Wait before retry N (1-based); the last gap repeats.
+RETRY_GAPS = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2)]
+# How long a running check holds a review; longer than any provider timeout.
+CHECK_LEASE = timedelta(minutes=5)
+
+
+class ModerationService:
+    """Moves Reviews through Moderation Status and applies the side-effects of approval."""
+
+    def __init__(
+        self,
+        review_repo: ReviewRepository,
+        place_repo: PlaceRepository,
+        notification_repo: NotificationRepository,
+        events: EventsRepository | None = None,
+        checker: ContentChecker | None = None,
+    ) -> None:
+        self._reviews = review_repo
+        self._places = place_repo
+        self._notifications = notification_repo
+        self._events = events or EventsRepository(None)
+        self._checker = checker
+
+    async def check_review(self, review_id: uuid.UUID, now: datetime) -> None:
+        """Run the Automated Check on a Pending Review; no-op if it isn't Pending or another check holds it.
+
+        If the check fails for any reason the Review stays Pending with a
+        retry scheduled, until ``GIVE_UP_AFTER`` has passed; then it Needs Review.
+        """
+        review = await self._reviews.claim_for_check(review_id, now, CHECK_LEASE)
+        if review is None:
+            return
+        try:
+            await self._decide(review)
+        except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
+            if not isinstance(exc, CheckUnavailableError):
+                logger.exception("Automated Check failed unexpectedly for review %s", review_id)
+            await self._reviews.rollback()  # undo any half-applied verdict
+            failed = await self._reviews.get_by_id(review_id)
+            if failed is not None and failed.moderation_status is ModerationStatus.PENDING:
+                await self._record_failure(failed, now)
+
+    async def _decide(self, review: Review) -> None:
+        """Screen a claimed review (if it has text) and apply the verdict."""
+        if not review.text:
+            await self.approve(review)
+            return
+        assert self._checker is not None, "checking text needs a ContentChecker"
+        verdict = await self._checker.check(review.text)
+        if verdict.outcome is ModerationStatus.APPROVED:
+            await self.approve(review)
+        else:
+            await self._reviews.set_moderation(review, verdict.outcome, verdict.reason)
+
+    async def _record_failure(self, review: Review, now: datetime) -> None:
+        """Schedule the next attempt, or hand the review to a Moderator after ``GIVE_UP_AFTER``."""
+        if now - review.created_at >= GIVE_UP_AFTER:
+            await self._reviews.set_moderation(
+                review, ModerationStatus.NEEDS_REVIEW, "The Automated Check was unavailable for 24 hours"
+            )
+            return
+        attempts = review.check_attempts + 1
+        gap = RETRY_GAPS[min(attempts, len(RETRY_GAPS)) - 1]
+        await self._reviews.schedule_retry(review, attempts, now + gap)
+
+    async def approve(self, review: Review) -> None:
+        """Publish a Review: it now counts, its Discoverer is told, and watchers get events.
+
+        The status, the place's ratings, and the Discoverer's notification are
+        saved in one transaction, so a crash can't leave an Approved review
+        that never counted; live events go out after it commits.
+        """
+        place = await self._places.get_by_id(review.place_id)
+        if place is None:
+            return
+        old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count)
+        discoverer_id = place.created_by_id
+
+        await self._reviews.set_moderation(review, ModerationStatus.APPROVED, None, commit=False)
+        await self._places.refresh_aggregates([place.id], commit=False)
+        if discoverer_id and discoverer_id != review.author_id:
+            await self._notifications.create(
+                Notification(user_id=discoverer_id, place_id=place.id, review_id=review.id), commit=False
+            )
+        await self._reviews.commit()
+
+        await self._publish_events(review, discoverer_id, old_label)
+
+    async def _publish_events(self, review: Review, discoverer_id: uuid.UUID | None, old_label) -> None:
+        """Emit live events for GraphQL subscriptions (best-effort; see EventsRepository)."""
+        if discoverer_id and discoverer_id != review.author_id:
+            await self._events.review_approved(discoverer_id, ReviewOut.from_review(review))
+
+        updated = await self._places.get_by_id(review.place_id)
+        if updated is None:
+            return
+        if compute_safety_label(updated.average_safety_score, updated.safety_rating_count) != old_label:
+            from src.services.place_service import PlaceService  # local import avoids circular dep
+
+            await self._events.safety_label_changed(PlaceService(self._places)._to_place_out(updated))
+
+    async def due_for_check(self, now: datetime, limit: int = 100) -> list[uuid.UUID]:
+        """Return Pending Reviews whose check is due (never queued, or retry time reached)."""
+        return await self._reviews.get_pending_due(now, limit)

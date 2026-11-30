@@ -71,3 +71,20 @@ async def test_rest_reviews_keep_their_frozen_shape(client: httpx.AsyncClient):
 
     resp = await client.get(f"/api/v1/places/{place_id}", headers=_auth(token))
     assert set(resp.json()) == FROZEN_PLACE_FIELDS
+
+
+async def test_rest_lists_only_show_approved_reviews(client: httpx.AsyncClient, checker):
+    checker.fail()
+    token = await sign_up(client)
+    place_id = await create_place(client, token)
+    resp = await client.post(
+        "/api/v1/reviews",
+        json={"place_id": place_id, "safety_score": 4, "tourism_type": "NATURE", "text": "Pending one"},
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201, resp.text
+
+    listed = await client.get("/api/v1/reviews", params={"place_id": place_id}, headers=_auth(token))
+    mine = await client.get("/api/v1/reviews/mine", headers=_auth(token))
+    assert listed.json() == []
+    assert mine.json() == []

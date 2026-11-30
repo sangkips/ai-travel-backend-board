@@ -5,6 +5,7 @@ radius is specified in metres and the index is used correctly.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -14,7 +15,7 @@ from sqlalchemy import and_, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.aspects import ASPECT_COLUMNS
-from src.models.enums import TourismType
+from src.models.enums import ModerationStatus, TourismType
 from src.models.places import Place
 from src.schemas.places import MIN_ASPECT_RATINGS
 
@@ -47,9 +48,15 @@ class PlaceRepository:
         )
         return list(result.scalars().all())
 
-    async def get_by_ids(self, place_ids: list[uuid.UUID]) -> list[Place]:
-        """Return the places with these ids (missing ids are simply absent)."""
-        result = await self.db.execute(select(Place).where(Place.id.in_(place_ids)))
+    async def get_by_ids(self, place_ids: list[uuid.UUID], fresh: bool = False) -> list[Place]:
+        """Return the places with these ids (missing ids are simply absent).
+
+        ``fresh`` reloads rows the session already holds, e.g. after a bulk update.
+        """
+        stmt = select(Place).where(Place.id.in_(place_ids))
+        if fresh:
+            stmt = stmt.execution_options(populate_existing=True)
+        result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
     async def get_children_of(self, parent_place_ids: list[uuid.UUID]) -> list[Place]:
@@ -139,54 +146,99 @@ class PlaceRepository:
             results.append({"place": place, "distance_km": round(distance_m / 1000, 2)})
         return results
 
-    async def refresh_aggregates(self, place_id: uuid.UUID) -> None:
-        """Recompute and persist denormalised aggregate columns for a place.
+    async def refresh_aggregates(
+        self, place_ids: Sequence[uuid.UUID], today: date | None = None, commit: bool = True
+    ) -> None:
+        """Recompute and persist denormalised aggregate columns for these places, in a few batched queries.
 
-        Called after every new review. Every Aspect is counted by the same
-        rules (see ``_counted_ratings``); totals and tourism type use history.
+        Called when a Review is approved, and nightly so ratings age out of
+        ``RATING_WINDOW`` (``today`` defaults to the real date). Only Approved reviews count. Every Aspect is counted
+        by the same rules (see ``_counted_ratings``); totals and tourism type
+        use the full Approved history. ``commit=False`` makes it part of a larger transaction.
         """
         from src.models.reviews import Review  # local import avoids circular dep
 
-        aspect_values = await self._counted_ratings(place_id)
+        if not place_ids:
+            return
+        # Lock the rows first (in id order, so batches can't deadlock): a concurrent
+        # approval then waits and sees this one's committed review instead of
+        # overwriting the aggregates with a count that misses it.
+        await self.db.execute(select(Place.id).where(Place.id.in_(place_ids)).order_by(Place.id).with_for_update())
+        approved = and_(Review.place_id.in_(place_ids), Review.moderation_status == ModerationStatus.APPROVED)
 
-        history = (
-            await self.db.execute(
+        ratings = await self._counted_ratings(approved, today or date.today())
+
+        history = {
+            row.place_id: row
+            for row in await self.db.execute(
                 select(
+                    Review.place_id,
                     func.count(Review.id).label("total"),
                     func.max(Review.created_at).label("last_at"),
-                ).where(Review.place_id == place_id)
+                )
+                .where(approved)
+                .group_by(Review.place_id)
             )
-        ).one()
+        }
 
-        # Dominant tourism type: the most frequently used category
-        mode_result = await self.db.execute(
-            select(Review.tourism_type)
-            .where(Review.place_id == place_id)
-            .group_by(Review.tourism_type)
-            .order_by(func.count(Review.id).desc())
-            .limit(1)
-        )
-        dominant = mode_result.scalar_one_or_none()
-
-        await self.db.execute(
-            update(Place)
-            .where(Place.id == place_id)
-            .values(
-                **aspect_values,
-                total_reviews=int(history.total or 0),
-                last_review_at=history.last_at,
-                dominant_tourism_type=dominant,
+        # Dominant tourism type: each place's most frequently used category
+        by_type = (
+            select(
+                Review.place_id,
+                Review.tourism_type,
+                func.row_number()
+                .over(partition_by=Review.place_id, order_by=func.count(Review.id).desc())
+                .label("rank"),
             )
+            .where(approved)
+            .group_by(Review.place_id, Review.tourism_type)
+            .subquery()
         )
-        await self.db.commit()
+        dominant = {
+            row.place_id: row.tourism_type
+            for row in await self.db.execute(
+                select(by_type.c.place_id, by_type.c.tourism_type).where(by_type.c.rank == 1)
+            )
+        }
 
-    async def _counted_ratings(self, place_id: uuid.UUID) -> dict[str, float | int]:
-        """Return every Aspect's average and counted-ratings columns for a place, in one query.
+        updates = []
+        for place_id in set(place_ids):
+            seen = history.get(place_id)
+            updates.append(
+                {
+                    "id": place_id,
+                    **ratings.get(place_id, _NO_RATINGS),
+                    "total_reviews": int(seen.total) if seen else 0,
+                    "last_review_at": seen.last_at if seen else None,
+                    "dominant_tourism_type": dominant.get(place_id),
+                }
+            )
+        await self.db.execute(update(Place), updates)
+        if commit:
+            await self.db.commit()
 
-        Per Aspect, only each user's latest rating of it counts, so repeat
-        visits don't multiply one opinion and skipping the Aspect on a later
-        visit keeps the earlier rating (reviews whose author was deleted each
-        count as their own voice). Of those, only visits within
+    async def ids_with_reviews(self, after: uuid.UUID | None, limit: int) -> list[uuid.UUID]:
+        """Return ids of places that have Approved reviews, in id order, for batched refreshes."""
+        from src.models.reviews import Review  # local import avoids circular dep
+
+        stmt = (
+            select(Review.place_id)
+            .where(Review.moderation_status == ModerationStatus.APPROVED)
+            .group_by(Review.place_id)
+            .order_by(Review.place_id)
+            .limit(limit)
+        )
+        if after is not None:
+            stmt = stmt.where(Review.place_id > after)
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def _counted_ratings(self, approved: Any, today: date) -> dict[uuid.UUID, dict[str, float | int]]:
+        """Return each place's Aspect average and counted-ratings columns, in one query.
+
+        Per place and Aspect, only each user's latest rating of it counts, so
+        repeat visits don't multiply one opinion and skipping the Aspect on a
+        later visit keeps the earlier rating (reviews whose author was deleted
+        each count as their own voice). Of those, only visits within
         ``RATING_WINDOW`` count, unless there are fewer than
         ``MIN_ASPECT_RATINGS``; then all do.
         """
@@ -200,14 +252,14 @@ class PlaceRepository:
                 rating.label(f"{aspect}_rating"),
                 func.row_number()
                 .over(
-                    partition_by=voice,
+                    partition_by=(Review.place_id, voice),
                     # Reviews that rated this Aspect sort first, newest visit first.
                     order_by=(rating.is_(None), Review.visited_on.desc(), Review.created_at.desc(), Review.id.desc()),
                 )
                 .label(f"{aspect}_rank"),
             ]
-        reviews = select(Review.visited_on, *per_aspect).where(Review.place_id == place_id).subquery()
-        is_recent = reviews.c.visited_on >= date.today() - RATING_WINDOW
+        reviews = select(Review.place_id, Review.visited_on, *per_aspect).where(approved).subquery()
+        is_recent = reviews.c.visited_on >= today - RATING_WINDOW
 
         totals = []
         for aspect in ASPECT_COLUMNS:
@@ -219,11 +271,20 @@ class PlaceRepository:
                 func.avg(rating).filter(counted, is_recent).label(f"{aspect}_recent_avg"),
                 func.count().filter(counted, is_recent).label(f"{aspect}_recent_count"),
             ]
-        row = (await self.db.execute(select(*totals))).one()._mapping
+        rows = await self.db.execute(select(reviews.c.place_id, *totals).group_by(reviews.c.place_id))
 
-        values: dict[str, float | int] = {}
-        for aspect, columns in ASPECT_COLUMNS.items():
-            scope = "recent" if row[f"{aspect}_recent_count"] >= MIN_ASPECT_RATINGS else "all"
-            values[columns.place_average] = float(row[f"{aspect}_{scope}_avg"] or 0)
-            values[columns.place_rating_count] = int(row[f"{aspect}_{scope}_count"] or 0)
-        return values
+        result: dict[uuid.UUID, dict[str, float | int]] = {}
+        for row in rows:
+            values: dict[str, float | int] = {}
+            for aspect, columns in ASPECT_COLUMNS.items():
+                scope = "recent" if row._mapping[f"{aspect}_recent_count"] >= MIN_ASPECT_RATINGS else "all"
+                values[columns.place_average] = float(row._mapping[f"{aspect}_{scope}_avg"] or 0)
+                values[columns.place_rating_count] = int(row._mapping[f"{aspect}_{scope}_count"] or 0)
+            result[row.place_id] = values
+        return result
+
+
+# Aggregate values for a place with no Approved reviews.
+_NO_RATINGS: dict[str, float | int] = {
+    name: 0 for columns in ASPECT_COLUMNS.values() for name in (columns.place_average, columns.place_rating_count)
+}

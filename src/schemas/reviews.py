@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field, field_validator
 
-from src.models.enums import TourismType, UserRole
+from src.models.enums import ModerationStatus, TourismType, UserRole
 
 # REST review endpoints are frozen (CLAUDE.md): the ``Rest*`` models are their
 # exact request/response shapes. GraphQL uses the full models that extend them.
@@ -65,6 +65,11 @@ class RestReviewOut(BaseModel):
 
 class ReviewOut(RestReviewOut):
     """Review representation returned by the GraphQL API."""
+
+    moderation_status: ModerationStatus = ModerationStatus.APPROVED
+    moderation_reason: str | None = (
+        None  # why it was Rejected / Needs Review; only its author sees non-Approved reviews
+    )
 
     food_rating: int | None = None
     cleanliness_rating: int | None = None

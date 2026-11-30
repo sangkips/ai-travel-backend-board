@@ -51,7 +51,7 @@ async def list_reviews(
     current_user: dict = Depends(get_current_user),
     service: ReviewService = Depends(get_review_service),
 ) -> list[ReviewOut]:
-    """Return reviews for a place, newest first."""
+    """Return a place's Approved reviews, newest first (frozen REST has no Moderation Status to show)."""
     return await service.get_place_reviews(place_id, limit=limit, offset=offset)
 
 
@@ -64,8 +64,8 @@ async def my_reviews(
     current_user: dict = Depends(get_current_user),
     service: ReviewService = Depends(get_review_service),
 ) -> list[ReviewOut]:
-    """Return all reviews written by the current user."""
-    return await service.get_my_reviews(current_user["user_id"])
+    """Return the current user's Approved reviews (frozen REST has no Moderation Status to show)."""
+    return await service.get_my_reviews(current_user["user_id"], approved_only=True)
 
 
 @router.post(
