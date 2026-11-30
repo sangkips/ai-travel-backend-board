@@ -1,6 +1,6 @@
 """Auth service – sign-up, login, and JWT token management."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 from jose import jwt
@@ -34,7 +34,7 @@ def _verify_password(plain: str, hashed: str) -> bool:
 
 
 def _create_access_token(user_id: str, role: UserRole) -> str:
-    expire = datetime.now(tz=timezone.utc) + timedelta(minutes=_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(tz=UTC) + timedelta(minutes=_TOKEN_EXPIRE_MINUTES)
     payload = {"sub": user_id, "role": role.value, "exp": expire}
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=_ALGORITHM)
 

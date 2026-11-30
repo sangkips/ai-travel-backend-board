@@ -4,7 +4,7 @@ strawberry-graphql[fastapi]
 uvicorn
 pydantic
 pydantic-settings
-sqlalchemy
+sqlalchemy[asyncio]
 asyncpg
 redis
 alembic

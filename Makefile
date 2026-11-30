@@ -22,7 +22,7 @@ logs:
 	docker compose logs fastapi --tail=15
 
 sync:
-	uv sync
+	uv venv --clear && uv pip install -r requirements.txt
 
 build:
 	docker compose up --build -d
