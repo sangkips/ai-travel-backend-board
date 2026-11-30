@@ -5,6 +5,7 @@ radius is specified in metres and the index is used correctly.
 """
 
 import uuid
+from datetime import date, timedelta
 from typing import Any
 
 from geoalchemy2 import Geography
@@ -14,6 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.enums import TourismType
 from src.models.places import Place
+from src.schemas.places import MIN_SAFETY_RATINGS
+
+# Visits older than this stop deciding a place's Safety Label.
+SAFETY_WINDOW = timedelta(days=365)
 
 
 class PlaceRepository:
@@ -89,20 +94,54 @@ class PlaceRepository:
     async def refresh_aggregates(self, place_id: uuid.UUID) -> None:
         """Recompute and persist denormalised aggregate columns for a place.
 
-        Called after every new review. Runs two SQL queries:
-        1. Recalculate average_safety_score, total_reviews, last_review_at.
-        2. Recalculate dominant_tourism_type (mode).
+        Called after every new review. Safety aggregates count only each
+        user's latest visit, so repeat visits don't multiply one opinion
+        (reviews whose author was deleted each count as their own voice).
+        Of those, only visits within ``SAFETY_WINDOW`` count, unless there are
+        fewer than ``MIN_SAFETY_RATINGS`` of them; then all latest visits count.
         """
         from src.models.reviews import Review  # local import avoids circular dep
 
-        agg = await self.db.execute(
+        voice = func.coalesce(Review.author_id, Review.id)
+        latest_visits = (
             select(
-                func.avg(Review.safety_score).label("avg_score"),
-                func.count(Review.id).label("total"),
-                func.max(Review.created_at).label("last_at"),
-            ).where(Review.place_id == place_id)
+                Review.safety_score,
+                Review.visited_on,
+                func.row_number()
+                .over(
+                    partition_by=voice,
+                    order_by=(Review.visited_on.desc(), Review.created_at.desc(), Review.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(Review.place_id == place_id)
+            .subquery()
         )
-        row = agg.one()
+        cutoff = date.today() - SAFETY_WINDOW
+        is_recent = latest_visits.c.visited_on >= cutoff
+        safety = (
+            await self.db.execute(
+                select(
+                    func.avg(latest_visits.c.safety_score).label("all_avg"),
+                    func.count().label("all_count"),
+                    func.avg(latest_visits.c.safety_score).filter(is_recent).label("recent_avg"),
+                    func.count().filter(is_recent).label("recent_count"),
+                ).where(latest_visits.c.rn == 1)
+            )
+        ).one()
+        if safety.recent_count >= MIN_SAFETY_RATINGS:
+            avg_score, rating_count = safety.recent_avg, safety.recent_count
+        else:
+            avg_score, rating_count = safety.all_avg, safety.all_count
+
+        history = (
+            await self.db.execute(
+                select(
+                    func.count(Review.id).label("total"),
+                    func.max(Review.created_at).label("last_at"),
+                ).where(Review.place_id == place_id)
+            )
+        ).one()
 
         # Dominant tourism type: the most frequently used category
         mode_result = await self.db.execute(
@@ -118,9 +157,10 @@ class PlaceRepository:
             update(Place)
             .where(Place.id == place_id)
             .values(
-                average_safety_score=float(row.avg_score or 0),
-                total_reviews=int(row.total or 0),
-                last_review_at=row.last_at,
+                average_safety_score=float(avg_score or 0),
+                safety_rating_count=int(rating_count or 0),
+                total_reviews=int(history.total or 0),
+                last_review_at=history.last_at,
                 dominant_tourism_type=dominant,
             )
         )

@@ -91,7 +91,7 @@ async def test_full_graphql_flow(client: httpx.AsyncClient):
     place = d["createPlace"]
     place_id = place["id"]
     assert place["isDiscoveredByMe"] is True
-    assert place["safetyLabel"] == "AVOID"  # no reviews yet → default
+    assert place["safetyLabel"] == "UNRATED"  # no reviews yet
 
     await _expect_error(
         client,
@@ -150,7 +150,7 @@ async def test_full_graphql_flow(client: httpx.AsyncClient):
     )
     assert d["place"]["totalReviews"] == 1
     assert d["place"]["averageSafetyScore"] == 5.0
-    assert d["place"]["safetyLabel"] == "SAFE"
+    assert d["place"]["safetyLabel"] == "UNRATED"  # one rating is too few to judge
 
     # 7. Voting — guide upvotes; self-vote is blocked.
     d = await _data(

@@ -63,8 +63,16 @@ class PlaceOut(PlaceListItem):
     is_discovered_by_me: bool = False  # Set in the service layer
 
 
-def compute_safety_label(avg: float) -> SafetyLabel:
-    """Derive a traffic-light safety label from the average safety score."""
+MIN_SAFETY_RATINGS = 3
+
+
+def compute_safety_label(avg: float, rating_count: int) -> SafetyLabel:
+    """Derive a traffic-light safety label from a place's counted Safety ratings.
+
+    A place stays Unrated until it has at least ``MIN_SAFETY_RATINGS`` ratings.
+    """
+    if rating_count < MIN_SAFETY_RATINGS:
+        return SafetyLabel.UNRATED
     if avg >= 4.0:
         return SafetyLabel.SAFE
     if avg >= 2.5:

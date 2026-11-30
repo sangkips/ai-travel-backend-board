@@ -74,6 +74,7 @@ class VoteService:
             safety_score=review.safety_score,
             tourism_type=review.tourism_type,
             text=review.text,
+            visited_on=review.visited_on,
             upvote_count=review.upvote_count,
             downvote_count=review.downvote_count,
             my_vote=data.is_upvote,

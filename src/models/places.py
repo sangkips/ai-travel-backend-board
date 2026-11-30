@@ -54,8 +54,11 @@ class Place(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
-    # Denormalised aggregates – updated on every new review
+    # Denormalised aggregates – updated on every new review.
+    # average_safety_score and safety_rating_count cover only the *counted*
+    # ratings (each user's latest Review); total_reviews is the full history.
     average_safety_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    safety_rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     total_reviews: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     dominant_tourism_type: Mapped[TourismType | None] = mapped_column(
         Enum(TourismType, name="tourism_type"), nullable=True

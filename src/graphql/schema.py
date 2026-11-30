@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import date, datetime
 
 import strawberry
 from strawberry.types import Info
@@ -95,6 +95,7 @@ class GQLReview:
     safety_score: int
     tourism_type: GQLTourismType  # type: ignore[valid-type]
     text: str | None
+    visited_on: date
     upvote_count: int
     downvote_count: int
     my_vote: bool | None
@@ -164,6 +165,7 @@ class CreateReviewInput:
     safety_score: int  # 1–5
     tourism_type: GQLTourismType  # type: ignore[valid-type]
     text: str | None = None
+    visited_on: date | None = None  # defaults to today; can't be in the future
 
 
 @strawberry.input
@@ -244,6 +246,7 @@ def _gql_review(r) -> GQLReview:
         safety_score=r.safety_score,
         tourism_type=r.tourism_type,
         text=r.text,
+        visited_on=r.visited_on,
         upvote_count=r.upvote_count,
         downvote_count=r.downvote_count,
         my_vote=r.my_vote,
@@ -445,6 +448,7 @@ class Mutation:
                     safety_score=data.safety_score,
                     tourism_type=data.tourism_type,
                     text=data.text,
+                    visited_on=data.visited_on,
                 ),
                 author_id=user["user_id"],
                 author_role=user["role"],
