@@ -8,6 +8,7 @@ Flow for create_review:
 """
 
 import uuid
+from datetime import date
 
 import redis.asyncio as redis
 
@@ -61,7 +62,7 @@ class ReviewService:
             raise ValueError(f"Place {data.place_id} not found")
 
         # Capture the safety label *before* this review shifts the aggregate.
-        old_label = compute_safety_label(place.average_safety_score)
+        old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count)
 
         review = Review(
             place_id=data.place_id,
@@ -70,6 +71,7 @@ class ReviewService:
             safety_score=data.safety_score,
             tourism_type=data.tourism_type,
             text=data.text,
+            visited_on=data.visited_on or date.today(),
         )
         review = await self._reviews.create(review)
 
@@ -112,7 +114,7 @@ class ReviewService:
         updated = await self._places.get_by_id(place.id)
         if updated is None:
             return
-        new_label = compute_safety_label(updated.average_safety_score)
+        new_label = compute_safety_label(updated.average_safety_score, updated.safety_rating_count)
         if new_label != old_label:
             place_out = PlaceService(self._places)._to_place_out(updated)
             await publish(
@@ -147,6 +149,7 @@ class ReviewService:
             safety_score=review.safety_score,
             tourism_type=review.tourism_type,
             text=review.text,
+            visited_on=review.visited_on,
             upvote_count=review.upvote_count,
             downvote_count=review.downvote_count,
             created_at=review.created_at,

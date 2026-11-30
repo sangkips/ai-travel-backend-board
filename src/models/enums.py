@@ -7,7 +7,7 @@ The same values are mirrored in the Strawberry GraphQL schema.
 import enum
 
 
-class UserRole(str, enum.Enum):
+class UserRole(enum.StrEnum):
     """Self-declared role chosen at sign-up."""
 
     TOURIST = "TOURIST"
@@ -15,7 +15,7 @@ class UserRole(str, enum.Enum):
     DRIVER = "DRIVER"
 
 
-class TourismType(str, enum.Enum):
+class TourismType(enum.StrEnum):
     """Category of tourism experience associated with a review."""
 
     ADVENTURE = "ADVENTURE"
@@ -26,9 +26,10 @@ class TourismType(str, enum.Enum):
     RELAXATION = "RELAXATION"
 
 
-class SafetyLabel(str, enum.Enum):
-    """Derived safety label computed from average_safety_score."""
+class SafetyLabel(enum.StrEnum):
+    """Derived safety label computed from a place's counted Safety ratings."""
 
     SAFE = "SAFE"  # avg >= 4.0
     CAUTION = "CAUTION"  # avg >= 2.5
     AVOID = "AVOID"  # avg <  2.5
+    UNRATED = "UNRATED"  # fewer than MIN_SAFETY_RATINGS ratings

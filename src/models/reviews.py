@@ -8,11 +8,12 @@ it remains accurate even if the user changes their role later.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -65,6 +66,9 @@ class Review(Base):
 
     # Primary tourism classification for this review
     tourism_type: Mapped[TourismType] = mapped_column(Enum(TourismType, name="tourism_type"), nullable=False)
+
+    # The day the reviewer was at the place (defaults to the day they wrote it)
+    visited_on: Mapped[date] = mapped_column(Date, default=date.today, nullable=False, index=True)
 
     # Optional free-text body
     text: Mapped[str | None] = mapped_column(Text, nullable=True)

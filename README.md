@@ -1,50 +1,40 @@
-# AI Travel Management App
+# SafeTrail
 
-A structured FastAPI application with routers, services, repositories, and schemas.
+A map of tourist destinations. Visitors add **Places** (from a single camp to a whole national reserve), post **Reviews** with ratings and photos, and see at a glance whether a place is **Safe**, **Caution**, **Avoid**, or not yet rated.
 
-## Setup
-1. Install `uv`: `pip install uv`
-2. Initialize the project: `uv init`
-3. Install dependencies: `uv add fastapi uvicorn pydantic`
-4. Run the app: `uv run uvicorn src.main:app --reload`
+Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); key design decisions live in [`docs/adr/`](docs/adr/).
 
-## Endpoints
-- `GET /api/v1/health`: Returns the health status of the application.
+## What works today
 
-## Development
-- Run tests: `uv run pytest`
-- Format code: `uv run black .`
+- Sign-up and login (JWT); users declare a role: Tourist, Tour Guide, or Driver.
+- Add Places on the map and search nearby (PostGIS).
+- Review a Place with a 1–5 Safety rating, Tourism Type, optional text, and the date of the visit.
+- Safety Label: Unrated until 3 people have rated a place; counts only each person's latest visit, and only visits from the last 12 months when there are enough of them.
+- Vote reviews helpful/unhelpful; the Discoverer of a Place is notified of new reviews.
+- Live GraphQL subscriptions for new reviews and Safety Label changes.
 
-## DB connectivity
+Planned: rating more Aspects (food, cleanliness, value, accessibility, transport), Places nested inside Places, photos, AI-assisted moderation, richer search.
+
+## API
+
+- **GraphQL** (primary, used by the mobile app): `POST /graphql`, with GraphiQL in the browser at `/graphql`.
+- **REST**: `/api/v1/…` for auth, health, and legacy place/review endpoints.
+
+## Running locally
+
+Requires Docker and [`uv`](https://docs.astral.sh/uv/). Create a `.env.dev` with `DATABASE_URL` and `VALKEY_URL` (docker-compose service hostnames `postgres` / `valkey` work both in and out of Docker).
 
 ```sh
-psql 'postgresql://travel:travel@localhost:5432/travel'
+make dev          # postgres + valkey + api via docker compose (migrations run on start)
+make sync         # local virtualenv from requirements.txt
+make run          # api on the host with reload
 ```
 
+Other environments: `make staging`, `make prod`. Migrations: `make migrate-create msg="…"`, `make migrate-up`, `make migrate-down`, or the `-env env=staging` variants.
 
-## Environment-specific migrations:
+## Checks
 
-### For staging
-- make migrate-create-env env=staging msg="Add users table"
-- make migrate-up-env env=staging
-- make migrate-down-env env=staging
-- make migrate-history-env env=staging
-
-### For production
-- make migrate-create-env env=prod msg="Add users table"
-- make migrate-up-env env=prod
-- make migrate-down-env env=prod
-- make migrate-history-env env=prod
-
-### For development
-- make migrate-create-env env=dev msg="Add users table"
-- make migrate-up-env env=dev
-
-## Starting container with a specific environment
-
-### Start with staging environment
-- ENVIRONMENT=staging ENV_FILE=.env.staging docker-compose up -d
-
-### Then run migrations (will automatically use staging)
-- make migrate-up
-
+```sh
+make check-all    # ruff lint + format check + pyright
+make test         # needs PostGIS + Valkey; see CLAUDE.md for throwaway test containers
+```

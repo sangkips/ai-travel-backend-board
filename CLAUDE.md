@@ -1,70 +1,47 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+SafeTrail: a map of tourist Places where visitors post Reviews (ratings + Photos) with safety as the headline signal. FastAPI + Strawberry GraphQL, async SQLAlchemy on PostGIS, Valkey.
+
+## Domain language
+
+`GLOSSARY.md` is the source of truth for domain terms (Place, Review, Aspect, Safety Label, Moderation Status…); name code, tests, and API fields with its words. Decisions that look surprising are recorded in `docs/adr/`; read the relevant ADR before changing place nesting or moderation.
 
 ## Commands
 
-Package management uses `uv` (Python 3.13). The `Makefile` is the canonical source of commands.
+The `Makefile` is canonical. There is no `pyproject.toml`: dependencies live in `requirements.txt`, installed with `make sync` (`uv venv --clear && uv pip install -r requirements.txt`, matching CI). Full CI-equivalent gate: `make check-all` then `make test`.
 
-- Run locally: `make run` (uvicorn with `--reload` on port 8001)
-- Run all tests: `make test` (or `uv run pytest`)
-- Run a single test: `uv run pytest tests/test_health.py::test_health_endpoint`
-- Lint: `make lint` (`ruff check .`)
-- Format: `make format` / check only: `make format-check`
-- Full CI-equivalent gate: `make check-all` (ruff check + ruff format check + pyright)
-- Sync deps from lockfile: `make sync` (`uv sync`)
+Tests need a real PostGIS + Valkey; without them the DB fixtures `skip`, so a "passing" run with skips proves nothing. Locally, run throwaway containers and point the env at them (same as CI):
 
-CI (`.github/workflows/ci.yml`) runs on PRs into `develop` and enforces `ruff check`, `ruff format --check`, `pyright`, `pytest`, and a Docker build. Note CI installs via `uv pip install -r requirements.txt`, not `uv sync` — keep `requirements.txt` in sync with `pyproject.toml`.
+```sh
+docker run -d --rm --name st-test-pg -e POSTGRES_USER=travel -e POSTGRES_PASSWORD=travel -e POSTGRES_DB=travel -p 55432:5432 postgis/postgis:17-3.5-alpine
+docker run -d --rm --name st-test-valkey -p 56379:6379 valkey/valkey:7.2-alpine
+ENVIRONMENT=test DOCKER_ENV=false DATABASE_URL=postgresql+asyncpg://travel:travel@localhost:55432/travel VALKEY_URL=redis://localhost:56379/0 uv run pytest -rs
+```
+
+Tests share one session-wide event loop (`pytest.ini`) because the SQLAlchemy engine is a module global; per-test loops make later DB tests skip silently.
 
 ## Architecture
 
-FastAPI app with a strict four-layer request flow. A single endpoint (`GET /api/v1/health`) demonstrates the pattern that all new features should follow:
+Layered request flow; keep each layer to its job:
 
 ```
-router (src/api/routers/) → service (src/services/) → repository (src/repositories/) → DB + Valkey
+GraphQL resolver (src/graphql/schema.py) or REST router (src/api/routers/)
+  → service (src/services/)  → repository (src/repositories/)  → Postgres + Valkey
 ```
 
-- **Routers** declare endpoints and response models only; they delegate to a service injected via `Depends`.
-- **Services** hold business logic and return Pydantic schemas (`src/schemas/`). They depend on repositories, never on the DB directly.
-- **Repositories** are the only layer that touches `AsyncSession` (SQLAlchemy) and the Valkey/Redis client.
-- **Wiring** happens in `src/api/dependencies.py` — factory functions like `get_health_service` construct a repository from `get_db` + `get_valkey` and inject it into the service. Add new dependency factories here rather than instantiating services inline.
+- **GraphQL is the primary API** (mobile clients). New features are GraphQL-only; the REST place/review endpoints are frozen, and REST stays for auth, health, and anything awkward over GraphQL.
+- Services hold business logic and return Pydantic schemas (`src/schemas/`); only repositories touch `AsyncSession` or Valkey. REST wiring goes in `src/api/dependencies.py`; GraphQL resolvers build services from `info.context`.
+- Place aggregates (average safety, counted ratings, dominant tourism type) are denormalised onto `places` and recomputed by `PlaceRepository.refresh_aggregates` after each Review. The Safety Label is derived at read time by `compute_safety_label` in `src/schemas/places.py`.
+- Real-time events (`src/events.py`) use Valkey pub/sub for GraphQL subscriptions: a new review for the Discoverer, and Safety Label changes for watchers.
 
-Routers are mounted in `src/main.py` under the `/api/v1` prefix.
+## Configuration
 
-### Configuration (`src/settings.py`)
+`src/settings.py` picks the env file from `ENVIRONMENT` (`dev|staging|prod|test` → `.env.<name>`); env vars override it. When `DOCKER_ENV != "true"` it rewrites the docker hostnames `postgres`/`valkey` to `localhost`, so one env file works inside and outside compose.
 
-`Settings` (pydantic-settings) selects the env file from the `ENVIRONMENT` variable: `dev`→`.env.dev`, `staging`→`.env.staging`, `prod`→`.env.prod`, `test`→`.env.test`.
+## Migrations
 
-Critical behavior: when `DOCKER_ENV != "true"`, the settings constructor rewrites `@postgres:` → `@localhost:` in `DATABASE_URL` and `valkey:` → `localhost:` in `VALKEY_URL`. This lets the same env files work both inside docker-compose (service hostnames) and on the host. Tests set `ENVIRONMENT=test` and `DOCKER_ENV=false` before importing the app.
-
-### Database & async
-
-- Fully async stack: SQLAlchemy 2.0 async engine + `asyncpg` (`DATABASE_URL` uses `postgresql+asyncpg://`).
-- `Base`, the engine, and `get_db` (session-per-request dependency) live in `src/database.py`.
-- Models inherit from `Base` and live in `src/models/`.
-
-### Migrations (Alembic, async)
-
-`migrations/env.py` runs migrations through the async engine and pulls the URL from `settings.DATABASE_URL`, so migrations automatically target whatever `ENVIRONMENT` is set.
-
-Gotcha: `migrations/env.py` imports `Base` but does **not** import the model modules in `src/models/`. `--autogenerate` only detects models that have been imported into `Base.metadata`, so new models must be imported in `env.py` (or via a shared models package) or autogenerate will produce empty migrations.
-
-Migrations run inside the docker `fastapi` container via Make targets:
-- `make migrate-create msg="..."`, `make migrate-up`, `make migrate-down`, `make migrate-history`
-- Environment-targeted variants: `make migrate-up-env env=staging` (sets `ENVIRONMENT` for that command)
-
-The container `entrypoint.sh` runs `alembic upgrade head` on startup before launching uvicorn.
-
-## Docker
-
-`docker-compose.yml` runs `postgres` (port 5433→5432), `valkey` (6378→6379), and `fastapi` (8000). Start per-environment with the Make targets that set `ENV_FILE`/`ENVIRONMENT`:
-- `make dev`, `make staging`, `make prod`
-- Generic: `ENVIRONMENT=staging ENV_FILE=.env.staging docker compose up -d`
-
-The fastapi container runs `--reload` only when `ENVIRONMENT=dev`, otherwise uvicorn with `--workers 4`.
+Alembic runs async against `settings.DATABASE_URL`; new model modules must be added to `src/models/__init__.py` or autogenerate won't see them. Migrations must preserve existing data (backfill before making a column `NOT NULL`). Verify with `alembic upgrade head`, `alembic check` (should report no new operations), and a downgrade/upgrade round trip. The `make migrate-*` targets run inside the docker `fastapi` container, whose entrypoint runs `alembic upgrade head` on start.
 
 ## Conventions
 
-- Ruff enforces Google-style docstrings (`.ruff.toml`), line length 88, double quotes. The `D` rules ignore module/class/method docstring requirements but `B008` is allowed specifically for FastAPI's `Depends()` defaults.
-- `pyright` runs against `src` and `tests` (config in `pyrightconfig.json`).
-- Tests are async (`asyncio_mode = auto`); patch the repository layer to isolate routes from real DB/Valkey (see `tests/test_health.py`).
+Ruff (`.ruff.toml`) enforces Google-style docstrings and line length 120; `B008` is allowed for FastAPI `Depends()` defaults. Pyright checks `src` and `tests`. Tests drive behaviour through the GraphQL API (`tests/gql.py` has helpers), not through internals.
