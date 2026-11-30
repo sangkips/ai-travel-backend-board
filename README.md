@@ -7,13 +7,14 @@ Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); key design decisions l
 ## What works today
 
 - Sign-up and login (JWT); users declare a role: Tourist, Tour Guide, or Driver.
-- Add Places on the map and search nearby (PostGIS).
-- Review a Place with a 1–5 Safety rating, Tourism Type, optional text, and the date of the visit.
-- Safety Label: Unrated until 3 people have rated a place; counts only each person's latest visit, and only visits from the last 12 months when there are enough of them.
+- Add Places on the map with a Place Kind (camp, hotel, reserve…), optionally inside a Parent Place (Buffalo Camp inside the Maasai Mara); search nearby (PostGIS).
+- Review a Place: a required 1–5 Safety rating, optional Food, Cleanliness, Value, Accessibility and Transport ratings, Tourism Type, optional text, and the date of the visit.
+- Every Aspect, and the Safety Label, shows a result only once 3 people have rated it; it counts only each person's latest rating, and only visits from the last 12 months when there are enough of them.
+- A Parent Place lists its Child Places with a count per Safety Label; child ratings never roll up into the parent.
 - Vote reviews helpful/unhelpful; the Discoverer of a Place is notified of new reviews.
 - Live GraphQL subscriptions for new reviews and Safety Label changes.
 
-Planned: rating more Aspects (food, cleanliness, value, accessibility, transport), Places nested inside Places, photos, AI-assisted moderation, richer search.
+Planned: AI-assisted moderation, photos, search by Aspect and Place Kind, duplicate detection, Boundaries for large Places, reports and Moderators.
 
 ## API
 
