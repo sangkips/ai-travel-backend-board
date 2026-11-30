@@ -79,15 +79,24 @@ async def test_too_few_recent_visits_falls_back_to_all(client: httpx.AsyncClient
     }
 
 
-async def test_a_visit_cannot_be_in_the_future(client: httpx.AsyncClient):
+async def _review_visited(client: httpx.AsyncClient, days_from_today: int) -> dict:
     token = await sign_up(client)
     place_id = await create_place(client, token)
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
-
-    body = await gql(
+    visited = (date.today() + timedelta(days=days_from_today)).isoformat()
+    return await gql(
         client,
         f'mutation {{ createReview(data: {{placeId: "{place_id}", safetyScore: 4,'
-        f' tourismType: NATURE, visitedOn: "{tomorrow}"}}) {{ id }} }}',
+        f' tourismType: NATURE, visitedOn: "{visited}"}}) {{ id }} }}',
         token=token,
     )
+
+
+async def test_a_visit_dated_tomorrow_is_allowed_for_reviewers_ahead_of_the_server(client: httpx.AsyncClient):
+    # A reviewer in Nairobi (UTC+3) just after local midnight is already on "tomorrow" in UTC terms.
+    body = await _review_visited(client, days_from_today=1)
+    assert not body.get("errors"), body.get("errors")
+
+
+async def test_a_visit_cannot_be_in_the_future(client: httpx.AsyncClient):
+    body = await _review_visited(client, days_from_today=2)
     assert "future" in body["errors"][0]["message"].lower()

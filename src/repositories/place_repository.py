@@ -10,7 +10,7 @@ from typing import Any
 
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_DWithin
-from sqlalchemy import cast, func, select, update
+from sqlalchemy import and_, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.aspects import ASPECT_COLUMNS
@@ -47,12 +47,30 @@ class PlaceRepository:
         )
         return list(result.scalars().all())
 
-    async def get_children(self, place_id: uuid.UUID) -> list[Place]:
-        """Return the Places sitting directly inside a place, by name."""
+    async def get_by_ids(self, place_ids: list[uuid.UUID]) -> list[Place]:
+        """Return the places with these ids (missing ids are simply absent)."""
+        result = await self.db.execute(select(Place).where(Place.id.in_(place_ids)))
+        return list(result.scalars().all())
+
+    async def get_children_of(self, parent_place_ids: list[uuid.UUID]) -> list[Place]:
+        """Return the Places sitting directly inside any of these places, by name."""
         result = await self.db.execute(
-            select(Place).where(Place.parent_place_id == place_id).order_by(Place.name, Place.id)
+            select(Place).where(Place.parent_place_id.in_(parent_place_ids)).order_by(Place.name, Place.id)
         )
         return list(result.scalars().all())
+
+    async def lock_place_tree(self) -> None:
+        """Serialise moves between Parent Places until the current transaction ends.
+
+        Checking a move for cycles and applying it are separate statements, so
+        two opposite moves (A into B, B into A) could both pass the check. The
+        lock is released when ``set_parent`` commits or the session closes.
+        """
+        await self.db.execute(select(func.pg_advisory_xact_lock(func.hashtext("place_tree"))))
+
+    async def release_place_tree(self) -> None:
+        """Release the place-tree lock early by ending the transaction without changes."""
+        await self.db.rollback()
 
     async def get_ancestor_ids(self, place_id: uuid.UUID) -> set[uuid.UUID]:
         """Return the ids of every Place that ``place_id`` sits inside, at any depth."""
@@ -106,7 +124,11 @@ class PlaceRepository:
         )
 
         if min_safety_score is not None:
-            stmt = stmt.where(Place.average_safety_score >= min_safety_score)
+            # Unrated places have no Safety verdict yet, whatever their raw average.
+            stmt = stmt.where(
+                Place.average_safety_score >= min_safety_score,
+                Place.safety_rating_count >= MIN_ASPECT_RATINGS,
+            )
 
         if tourism_type is not None:
             stmt = stmt.where(Place.dominant_tourism_type == tourism_type)
@@ -125,11 +147,7 @@ class PlaceRepository:
         """
         from src.models.reviews import Review  # local import avoids circular dep
 
-        aspect_values: dict[str, float | int] = {}
-        for columns in ASPECT_COLUMNS.values():
-            average, count = await self._counted_ratings(place_id, getattr(Review, columns.review_rating))
-            aspect_values[columns.place_average] = average
-            aspect_values[columns.place_rating_count] = count
+        aspect_values = await self._counted_ratings(place_id)
 
         history = (
             await self.db.execute(
@@ -162,43 +180,50 @@ class PlaceRepository:
         )
         await self.db.commit()
 
-    async def _counted_ratings(self, place_id: uuid.UUID, rating: Any) -> tuple[float, int]:
-        """Return (average, count) of a place's counted ratings in one Aspect column.
+    async def _counted_ratings(self, place_id: uuid.UUID) -> dict[str, float | int]:
+        """Return every Aspect's average and counted-ratings columns for a place, in one query.
 
-        Only each user's latest rating of the Aspect counts, so repeat visits
-        don't multiply one opinion and skipping the Aspect on a later visit
-        keeps the earlier rating (reviews whose author was deleted each count
-        as their own voice). Of those, only visits within ``RATING_WINDOW``
-        count, unless there are fewer than ``MIN_ASPECT_RATINGS``; then all do.
+        Per Aspect, only each user's latest rating of it counts, so repeat
+        visits don't multiply one opinion and skipping the Aspect on a later
+        visit keeps the earlier rating (reviews whose author was deleted each
+        count as their own voice). Of those, only visits within
+        ``RATING_WINDOW`` count, unless there are fewer than
+        ``MIN_ASPECT_RATINGS``; then all do.
         """
         from src.models.reviews import Review  # local import avoids circular dep
 
         voice = func.coalesce(Review.author_id, Review.id)
-        latest = (
-            select(
-                rating.label("rating"),
-                Review.visited_on,
+        per_aspect = []
+        for aspect, columns in ASPECT_COLUMNS.items():
+            rating = getattr(Review, columns.review_rating)
+            per_aspect += [
+                rating.label(f"{aspect}_rating"),
                 func.row_number()
                 .over(
                     partition_by=voice,
-                    order_by=(Review.visited_on.desc(), Review.created_at.desc(), Review.id.desc()),
+                    # Reviews that rated this Aspect sort first, newest visit first.
+                    order_by=(rating.is_(None), Review.visited_on.desc(), Review.created_at.desc(), Review.id.desc()),
                 )
-                .label("rn"),
-            )
-            .where(Review.place_id == place_id, rating.is_not(None))
-            .subquery()
-        )
-        is_recent = latest.c.visited_on >= date.today() - RATING_WINDOW
-        row = (
-            await self.db.execute(
-                select(
-                    func.avg(latest.c.rating).label("all_avg"),
-                    func.count().label("all_count"),
-                    func.avg(latest.c.rating).filter(is_recent).label("recent_avg"),
-                    func.count().filter(is_recent).label("recent_count"),
-                ).where(latest.c.rn == 1)
-            )
-        ).one()
-        if row.recent_count >= MIN_ASPECT_RATINGS:
-            return float(row.recent_avg), int(row.recent_count)
-        return float(row.all_avg or 0), int(row.all_count or 0)
+                .label(f"{aspect}_rank"),
+            ]
+        reviews = select(Review.visited_on, *per_aspect).where(Review.place_id == place_id).subquery()
+        is_recent = reviews.c.visited_on >= date.today() - RATING_WINDOW
+
+        totals = []
+        for aspect in ASPECT_COLUMNS:
+            rating = reviews.c[f"{aspect}_rating"]
+            counted = and_(reviews.c[f"{aspect}_rank"] == 1, rating.is_not(None))
+            totals += [
+                func.avg(rating).filter(counted).label(f"{aspect}_all_avg"),
+                func.count().filter(counted).label(f"{aspect}_all_count"),
+                func.avg(rating).filter(counted, is_recent).label(f"{aspect}_recent_avg"),
+                func.count().filter(counted, is_recent).label(f"{aspect}_recent_count"),
+            ]
+        row = (await self.db.execute(select(*totals))).one()._mapping
+
+        values: dict[str, float | int] = {}
+        for aspect, columns in ASPECT_COLUMNS.items():
+            scope = "recent" if row[f"{aspect}_recent_count"] >= MIN_ASPECT_RATINGS else "all"
+            values[columns.place_average] = float(row[f"{aspect}_{scope}_avg"] or 0)
+            values[columns.place_rating_count] = int(row[f"{aspect}_{scope}_count"] or 0)
+        return values

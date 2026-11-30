@@ -1,5 +1,7 @@
 """Place Kind and Parent Place rules, driven through the GraphQL API (see GLOSSARY.md)."""
 
+import asyncio
+
 import httpx
 
 from tests.gql import create_place, data, gql, review, sign_up
@@ -108,3 +110,97 @@ async def test_a_place_cannot_end_up_inside_itself(client: httpx.AsyncClient):
     for parent in (mara, camp):  # itself, or one of its own descendants
         body = await _move(client, token, mara, parent)
         assert "inside itself" in body["errors"][0]["message"].lower()
+
+
+async def test_a_place_can_be_fetched_with_its_parent_and_children_together(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    mara = await create_place(client, token, kind="PARK_RESERVE")
+    triangle = await create_place(client, token, kind="PARK_RESERVE", parent_place_id=mara)
+    camp = await create_place(client, token, kind="CAMP_LODGE", parent_place_id=triangle)
+
+    d = await data(
+        client,
+        f'{{ place(placeId: "{triangle}") {{ parentPlace {{ id childPlaces {{ id }} }}'
+        f" childPlaces {{ id parentPlace {{ id }} }} childSafetySummary {{ unrated }} }} }}",
+    )
+    assert d["place"] == {
+        "parentPlace": {"id": mara, "childPlaces": [{"id": triangle}]},
+        "childPlaces": [{"id": camp, "parentPlace": {"id": triangle}}],
+        "childSafetySummary": {"unrated": 1},
+    }
+
+
+async def test_the_discoverer_sees_their_own_parent_and_child_places_as_discovered(client: httpx.AsyncClient):
+    discoverer = await sign_up(client)
+    mara = await create_place(client, discoverer, kind="PARK_RESERVE")
+    triangle = await create_place(client, discoverer, kind="PARK_RESERVE", parent_place_id=mara)
+    await create_place(client, discoverer, kind="CAMP_LODGE", parent_place_id=triangle)
+
+    d = await data(
+        client,
+        f'{{ place(placeId: "{triangle}") {{ parentPlace {{ isDiscoveredByMe }}'
+        f" childPlaces {{ isDiscoveredByMe }} }} }}",
+        token=discoverer,
+    )
+    assert d["place"] == {"parentPlace": {"isDiscoveredByMe": True}, "childPlaces": [{"isDiscoveredByMe": True}]}
+
+
+async def test_two_places_cannot_be_moved_inside_each_other_at_once(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    for _ in range(5):  # the race is timing-dependent, so give it several chances to show
+        a = await create_place(client, token, kind="PARK_RESERVE")
+        b = await create_place(client, token, kind="PARK_RESERVE")
+
+        first, second = await asyncio.gather(_move(client, token, a, b), _move(client, token, b, a))
+
+        rejected = [body for body in (first, second) if body.get("errors")]
+        assert len(rejected) == 1
+        assert "inside itself" in rejected[0]["errors"][0]["message"].lower()
+
+
+async def test_absurdly_deep_queries_are_refused(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    place_id = await create_place(client, token)
+    nested = "id"
+    for _ in range(15):
+        nested = f"childPlaces {{ {nested} }}"
+
+    body = await gql(client, f'{{ place(placeId: "{place_id}") {{ {nested} }} }}')
+    assert "depth" in body["errors"][0]["message"].lower()
+
+
+async def test_nested_places_reflect_earlier_moves_in_the_same_request(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    mara = await create_place(client, token, kind="PARK_RESERVE")
+    first_camp = await create_place(client, token, kind="CAMP_LODGE")
+    second_camp = await create_place(client, token, kind="CAMP_LODGE")
+
+    d = await data(
+        client,
+        f'mutation {{ first: setParentPlace(placeId: "{first_camp}", parentPlaceId: "{mara}")'
+        f" {{ parentPlace {{ childPlaces {{ id }} }} }}"
+        f' second: setParentPlace(placeId: "{second_camp}", parentPlaceId: "{mara}")'
+        f" {{ parentPlace {{ childPlaces {{ id }} }} }} }}",
+        token=token,
+    )
+    assert {c["id"] for c in d["second"]["parentPlace"]["childPlaces"]} == {first_camp, second_camp}
+
+
+async def test_many_simultaneous_nested_requests_all_succeed(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    mara = await create_place(client, token, kind="PARK_RESERVE")
+    camp = await create_place(client, token, kind="CAMP_LODGE", parent_place_id=mara)
+    query = f'{{ place(placeId: "{camp}") {{ parentPlace {{ id }} childPlaces {{ id }} }} }}'
+
+    bodies = await asyncio.gather(*(gql(client, query) for _ in range(40)))
+
+    assert all(not b.get("errors") and b["data"]["place"]["parentPlace"]["id"] == mara for b in bodies)
+
+
+async def test_unrated_places_are_not_found_by_a_minimum_safety_search(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    lonely_five_star = await create_place(client, token)
+    await review(client, await sign_up(client), lonely_five_star, safety=5)
+
+    d = await data(client, "{ nearbyPlaces(lat: -1.5, lng: 35.1, radiusKm: 1, minSafetyScore: 4, limit: 100) { id } }")
+    assert lonely_five_star not in {p["id"] for p in d["nearbyPlaces"]}

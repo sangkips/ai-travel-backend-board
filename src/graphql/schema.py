@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 from datetime import date, datetime
 
 import strawberry
+from strawberry.extensions import QueryDepthLimiter
 from strawberry.types import Info
 
 from graphql import GraphQLError
@@ -27,8 +28,8 @@ from src.repositories.user_repository import UserRepository
 from src.repositories.vote_repository import VoteRepository
 from src.schemas.auth import LoginInput as LoginSchema
 from src.schemas.auth import SignUpInput as SignUpSchema
+from src.schemas.places import ChildSafetySummary, PlaceOut
 from src.schemas.places import CreatePlaceInput as CreatePlaceSchema
-from src.schemas.places import PlaceOut
 from src.schemas.reviews import CreateReviewInput as CreateReviewSchema
 from src.schemas.reviews import ReviewOut
 from src.schemas.reviews import VoteInput as VoteSchema
@@ -111,20 +112,20 @@ class GQLPlace:
         """The Place this one sits inside, if any."""
         if self.parent_place_id is None:
             return None
-        parent = await PlaceService(PlaceRepository(info.context["db"])).get_place(self.parent_place_id)
+        parent = await info.context["place_loaders"].place.load(self.parent_place_id)
         return _gql_place(parent) if parent else None
 
     @strawberry.field
     async def child_places(self, info: Info) -> list[GQLPlace]:
         """The Places sitting directly inside this one."""
-        children = await PlaceService(PlaceRepository(info.context["db"])).get_child_places(uuid.UUID(self.id))
+        children = await info.context["place_loaders"].children.load(uuid.UUID(self.id))
         return [_gql_place(c) for c in children]
 
     @strawberry.field
     async def child_safety_summary(self, info: Info) -> GQLChildSafetySummary:
         """Child Places counted by Safety Label; their ratings never roll up into this place."""
-        summary = await PlaceService(PlaceRepository(info.context["db"])).get_child_safety_summary(uuid.UUID(self.id))
-        return GQLChildSafetySummary(**summary.model_dump())
+        children = await info.context["place_loaders"].children.load(uuid.UUID(self.id))
+        return GQLChildSafetySummary(**ChildSafetySummary.of(children).model_dump())
 
 
 @strawberry.type
@@ -616,8 +617,12 @@ class Subscription:
 # ---------------------------------------------------------------------------
 # SCHEMA CONSTRUCTION
 # ---------------------------------------------------------------------------
+# Nested place fields (parentPlace, childPlaces) can recurse; real clients need a handful of levels.
+MAX_QUERY_DEPTH = 10
+
 schema = strawberry.Schema(
     query=Query,
     mutation=Mutation,
     subscription=Subscription,
+    extensions=[lambda: QueryDepthLimiter(max_depth=MAX_QUERY_DEPTH)],
 )
