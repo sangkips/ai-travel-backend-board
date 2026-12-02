@@ -15,8 +15,11 @@ Tests need a real PostGIS + Valkey; without them the DB fixtures `skip`, so a "p
 ```sh
 docker run -d --rm --name st-test-pg -e POSTGRES_USER=travel -e POSTGRES_PASSWORD=travel -e POSTGRES_DB=travel -p 55432:5432 postgis/postgis:17-3.5-alpine
 docker run -d --rm --name st-test-valkey -p 56379:6379 valkey/valkey:7.2-alpine
+docker run -d --rm --name st-test-s3 -p 58333:8333 -v "$PWD/docker/seaweedfs-s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:3.80 server -s3 -s3.config=/etc/s3.json -dir=/data
 ENVIRONMENT=test DOCKER_ENV=false DATABASE_URL=postgresql+asyncpg://travel:travel@localhost:55432/travel VALKEY_URL=redis://localhost:56379/0 uv run pytest -rs
 ```
+
+The S3 server stands in for Cloudflare R2; `tests/conftest.py` defaults the storage settings to it and creates the buckets. Tests build tables with `create_all`, which never alters an existing table: after changing a model, drop that table in the test database.
 
 Tests share one session-wide event loop (`pytest.ini`) because the SQLAlchemy engine is a module global; per-test loops make later DB tests skip silently.
 
@@ -34,17 +37,20 @@ GraphQL resolver (src/graphql/schema.py) or REST router (src/api/routers/)
 - Place aggregates (each Aspect's average and counted ratings, dominant tourism type) are denormalised onto `places` and recomputed by `PlaceRepository.refresh_aggregates` after each Review; every Aspect is counted by the same rules. `src/models/aspects.py` maps each Aspect to its columns, so adding an Aspect means a migration plus one enum value. The Safety Label is derived at read time by `compute_safety_label` in `src/schemas/places.py`.
 - GraphQL resolves sibling fields concurrently on one request session; `SerializedAsyncSession` (`src/database.py`) queues its operations so that is safe without extra connections. Nested or list fields that query must batch through per-request DataLoaders (`src/graphql/loaders.py`); never one query per item.
 - **Moderation** (`docs/adr/0002`, `0003`): Reviews are created PENDING; one without text is approved at once, otherwise `src/worker.py` runs the Automated Check (`src/moderation/`, provider chosen by `MODERATION_PROVIDER`; tests replace it with the `checker` fixture). Only APPROVED reviews are public or count toward ratings, and approval (`ModerationService.approve`) is what refreshes aggregates, notifies the Discoverer, and fires live events. Worker tasks are idempotent; Postgres, not the queue, records what is owed.
+- **Photos** (`docs/adr/0004`): clients PUT to a presigned R2 URL, then confirm; `process_photo` strips EXIF, makes a thumbnail, runs the Automated Check on a downscaled copy of the cleaned image, and only then copies it to the public bucket. A Photo is shown only when it and its Review are both Approved. Only `PhotoStorageRepository` talks to object storage.
 - Real-time events (`src/events.py`) use Valkey pub/sub for GraphQL subscriptions: a new review for the Discoverer, and Safety Label changes for watchers.
 
 ## Configuration
 
+Photo storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `PHOTO_INCOMING_BUCKET` (private), `PHOTO_PUBLIC_BUCKET`, `PHOTO_PUBLIC_BASE_URL`; Cloudflare R2 in production.
+
 Moderation settings: `MODERATION_PROVIDER` (`fake` approves everything and is refused in staging/prod; `gemini` needs `GEMINI_API_KEY` and `GEMINI_MODEL`, a current model id from Google AI Studio). Gemini's free tier may train on inputs: dev/staging only.
 
-`src/settings.py` picks the env file from `ENVIRONMENT` (`dev|staging|prod|test` → `.env.<name>`); env vars override it. When `DOCKER_ENV != "true"` it rewrites the docker hostnames `postgres`/`valkey` to `localhost`, so one env file works inside and outside compose.
+`src/settings.py` picks the env file from `ENVIRONMENT` (`dev|staging|prod|test` → `.env.<name>`); env vars override it. When `DOCKER_ENV != "true"` it rewrites the docker hostnames `postgres`/`valkey` to `localhost`, so one env file works inside and outside compose. `STORAGE_ENDPOINT_URL` is not rewritten: upload URLs are signed for it, so it must be an address the client (a phone, in dev a LAN IP) can reach.
 
 ## Background worker
 
-`docker compose` also runs `worker` (`taskiq worker src.worker:broker`) and exactly one `scheduler` (`taskiq scheduler src.worker:scheduler`): the sweeper every minute and the nightly rating refresh at 03:00. Without a worker, Reviews with text stay Pending.
+`docker compose` also runs `s3` (local R2 stand-in), `worker` (`taskiq worker src.worker:broker`) and exactly one `scheduler` (`taskiq scheduler src.worker:scheduler`): the Review and Photo sweepers every minute, abandoned-upload cleanup hourly, and the nightly rating refresh at 03:00. Without a worker, Reviews with text stay Pending.
 
 ## Migrations
 
@@ -52,4 +58,4 @@ Alembic runs async against `settings.DATABASE_URL`; new model modules must be ad
 
 ## Conventions
 
-Ruff (`.ruff.toml`) enforces Google-style docstrings and line length 120; `B008` is allowed for FastAPI `Depends()` defaults. Pyright checks `src` and `tests`. Tests drive behaviour through public seams, not internals: the GraphQL API (`tests/gql.py` has helpers) and frozen REST shapes; worker tasks called directly (`tests/test_worker.py`, with the `checker` fixture scripting the Automated Check); and provider adapters fed canned replies (`tests/test_gemini_checker.py`), never the real API.
+Ruff (`.ruff.toml`) enforces Google-style docstrings and line length 120; `B008` is allowed for FastAPI `Depends()` defaults. Pyright checks `src` and `tests`. Tests drive behaviour through public seams, not internals: the GraphQL API (`tests/gql.py` has helpers) and frozen REST shapes; worker tasks called directly (`tests/test_worker.py`, `tests/test_photo_worker.py`, with the `checker` fixture scripting the Automated Check); and provider adapters fed canned replies (`tests/test_gemini_checker.py`), never the real API.

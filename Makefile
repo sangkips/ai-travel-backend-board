@@ -6,6 +6,10 @@ run:
 test:
 	uv run pytest
 
+# Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
+dev-buckets:
+	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | docker compose exec -T s3 weed shell; done
+
 install:
 	uv pip install -r requirements.txt
 

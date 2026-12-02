@@ -84,6 +84,19 @@ services:
     env_file:
       - ${ENV_FILE:-.env.dev}
 
+  # Local stand-in for Cloudflare R2 (S3-compatible): dev-only credentials in docker/seaweedfs-s3.json.
+  # Create the buckets once with `make dev-buckets`.
+  s3:
+    image: chrislusf/seaweedfs:3.80
+    command: ["server", "-s3", "-s3.config=/etc/s3.json", "-dir=/data"]
+    ports:
+      - 8333:8333
+    volumes:
+      - ./docker/seaweedfs-s3.json:/etc/s3.json:ro
+      - s3_data:/data
+    networks:
+      - travel_net
+
   valkey:
     image: valkey/valkey:7.2-alpine
     ports:
@@ -102,6 +115,7 @@ services:
 volumes:
   travel_pgdb:
   valkey_data:
+  s3_data:
 
 networks:
   travel_net:

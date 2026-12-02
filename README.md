@@ -12,10 +12,11 @@ Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); key design decisions l
 - Every Aspect, and the Safety Label, shows a result only once 3 people have rated it; it counts only each person's latest rating, and only visits from the last 12 months when there are enough of them.
 - A Parent Place lists its Child Places with a count per Safety Label; child ratings never roll up into the parent.
 - Moderation: a Review with text stays Pending (visible only to its author) until an AI Automated Check approves it; rejected ones are hidden and the author is told why, and unclear ones wait for a Moderator. Only Approved reviews are public or count toward ratings. Ratings refresh nightly so old visits age out.
+- Photos: up to 10 per Review, uploaded straight to Cloudflare R2. Location and camera details are stripped, a thumbnail is made, and the AI Automated Check screens each one before it joins the Place's gallery. Each Place shows a Cover Photo from its highest-voted Review.
 - Vote on Approved reviews as helpful/unhelpful; the Discoverer of a Place is notified when a review of it is approved.
 - Live GraphQL subscriptions for new reviews and Safety Label changes.
 
-Planned: photos, search by Aspect and Place Kind, duplicate detection, Boundaries for large Places, reports and Moderators.
+Planned: search by Aspect and Place Kind, duplicate detection, Boundaries for large Places, reports and Moderators.
 
 ## API
 
@@ -26,8 +27,10 @@ Planned: photos, search by Aspect and Place Kind, duplicate detection, Boundarie
 
 Requires Docker and [`uv`](https://docs.astral.sh/uv/). Create a `.env.dev` with `DATABASE_URL` and `VALKEY_URL` (docker-compose service hostnames `postgres` / `valkey` work both in and out of Docker). Moderation defaults to a fake checker that approves everything; to use Gemini set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (staging and prod require it).
 
+Photos need object storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `PHOTO_INCOMING_BUCKET` (private), `PHOTO_PUBLIC_BUCKET`, and `PHOTO_PUBLIC_BASE_URL` (where the public bucket is served). In production these point at Cloudflare R2 (`https://<account-id>.r2.cloudflarestorage.com`, with the public bucket on a custom domain). Locally, `make dev` runs an S3-compatible stand-in on port 8333 with the credentials in `docker/seaweedfs-s3.json`; run `make dev-buckets` once, and use an endpoint your phone or browser can reach, since upload URLs are signed for it (e.g. `http://<your-LAN-IP>:8333`, public base `http://<your-LAN-IP>:8333/safetrail-photos`).
+
 ```sh
-make dev          # postgres, valkey, api, worker, scheduler via docker compose (migrations run on start)
+make dev          # postgres, valkey, s3, api, worker, scheduler via docker compose (migrations run on start)
 make sync         # local virtualenv from requirements.txt
 make run          # api on the host with reload
 ```
