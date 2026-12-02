@@ -25,7 +25,7 @@ Planned: search by Aspect and Place Kind, duplicate detection, Boundaries for la
 
 ## Running locally
 
-Requires Docker and [`uv`](https://docs.astral.sh/uv/). Create a `.env.dev` with `DATABASE_URL` and `VALKEY_URL` (docker-compose service hostnames `postgres` / `valkey` work both in and out of Docker). Moderation defaults to a fake checker that approves everything; to use Gemini set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (staging and prod require it).
+Requires Docker and [`uv`](https://docs.astral.sh/uv/). Copy [`.env.example`](.env.example) to `.env.dev` and fill it in; it lists every setting, including `DATABASE_URL` and `VALKEY_URL` (docker-compose service hostnames `postgres` / `valkey` work both in and out of Docker). Moderation defaults to a fake checker that approves everything; to use Gemini set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (staging and prod require it).
 
 Photos need object storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `PHOTO_INCOMING_BUCKET` (private), `PHOTO_PUBLIC_BUCKET`, and `PHOTO_PUBLIC_BASE_URL` (where the public bucket is served). In production these point at Cloudflare R2 (`https://<account-id>.r2.cloudflarestorage.com`, with the public bucket on a custom domain). Locally, `make dev` runs an S3-compatible stand-in on port 8333 with the credentials in `docker/seaweedfs-s3.json`; run `make dev-buckets` once, and use an endpoint your phone or browser can reach, since upload URLs are signed for it (e.g. `http://<your-LAN-IP>:8333`, public base `http://<your-LAN-IP>:8333/safetrail-photos`).
 
