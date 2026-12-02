@@ -33,11 +33,18 @@ GraphQL resolver (src/graphql/schema.py) or REST router (src/api/routers/)
 - Services hold business logic and return Pydantic schemas (`src/schemas/`); only repositories touch `AsyncSession` or Valkey. REST wiring goes in `src/api/dependencies.py`; GraphQL resolvers build services from `info.context`.
 - Place aggregates (each Aspect's average and counted ratings, dominant tourism type) are denormalised onto `places` and recomputed by `PlaceRepository.refresh_aggregates` after each Review; every Aspect is counted by the same rules. `src/models/aspects.py` maps each Aspect to its columns, so adding an Aspect means a migration plus one enum value. The Safety Label is derived at read time by `compute_safety_label` in `src/schemas/places.py`.
 - GraphQL resolves sibling fields concurrently on one request session; `SerializedAsyncSession` (`src/database.py`) queues its operations so that is safe without extra connections. Nested or list fields that query must batch through per-request DataLoaders (`src/graphql/loaders.py`); never one query per item.
+- **Moderation** (`docs/adr/0002`, `0003`): Reviews are created PENDING; one without text is approved at once, otherwise `src/worker.py` runs the Automated Check (`src/moderation/`, provider chosen by `MODERATION_PROVIDER`; tests replace it with the `checker` fixture). Only APPROVED reviews are public or count toward ratings, and approval (`ModerationService.approve`) is what refreshes aggregates, notifies the Discoverer, and fires live events. Worker tasks are idempotent; Postgres, not the queue, records what is owed.
 - Real-time events (`src/events.py`) use Valkey pub/sub for GraphQL subscriptions: a new review for the Discoverer, and Safety Label changes for watchers.
 
 ## Configuration
 
+Moderation settings: `MODERATION_PROVIDER` (`fake` approves everything and is refused in staging/prod; `gemini` needs `GEMINI_API_KEY` and `GEMINI_MODEL`, a current model id from Google AI Studio). Gemini's free tier may train on inputs: dev/staging only.
+
 `src/settings.py` picks the env file from `ENVIRONMENT` (`dev|staging|prod|test` → `.env.<name>`); env vars override it. When `DOCKER_ENV != "true"` it rewrites the docker hostnames `postgres`/`valkey` to `localhost`, so one env file works inside and outside compose.
+
+## Background worker
+
+`docker compose` also runs `worker` (`taskiq worker src.worker:broker`) and exactly one `scheduler` (`taskiq scheduler src.worker:scheduler`): the sweeper every minute and the nightly rating refresh at 03:00. Without a worker, Reviews with text stay Pending.
 
 ## Migrations
 
@@ -45,4 +52,4 @@ Alembic runs async against `settings.DATABASE_URL`; new model modules must be ad
 
 ## Conventions
 
-Ruff (`.ruff.toml`) enforces Google-style docstrings and line length 120; `B008` is allowed for FastAPI `Depends()` defaults. Pyright checks `src` and `tests`. Tests drive behaviour through the GraphQL API (`tests/gql.py` has helpers), not through internals.
+Ruff (`.ruff.toml`) enforces Google-style docstrings and line length 120; `B008` is allowed for FastAPI `Depends()` defaults. Pyright checks `src` and `tests`. Tests drive behaviour through public seams, not internals: the GraphQL API (`tests/gql.py` has helpers) and frozen REST shapes; worker tasks called directly (`tests/test_worker.py`, with the `checker` fixture scripting the Automated Check); and provider adapters fed canned replies (`tests/test_gemini_checker.py`), never the real API.

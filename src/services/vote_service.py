@@ -2,6 +2,7 @@
 
 import uuid
 
+from src.models.enums import ModerationStatus
 from src.repositories.review_repository import ReviewRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.vote_repository import VoteRepository
@@ -36,7 +37,7 @@ class VoteService:
         - Returns the updated ReviewOut.
         """
         review = await self._reviews.get_by_id(review_id)
-        if review is None:
+        if review is None or review.moderation_status is not ModerationStatus.APPROVED:
             raise ValueError(f"Review {review_id} not found")
         if review.author_id == voter_id:
             raise ValueError("You cannot vote on your own review")

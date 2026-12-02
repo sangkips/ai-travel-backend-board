@@ -23,3 +23,6 @@ pyright
 # Security scanning (used by CI)
 bandit
 pip-audit
+taskiq~=0.13.0
+taskiq-redis~=1.2.4
+google-genai~=3.6.1

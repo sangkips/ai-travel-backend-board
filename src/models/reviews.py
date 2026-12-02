@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
-from src.models.enums import TourismType, UserRole
+from src.models.enums import ModerationStatus, TourismType, UserRole
 
 if TYPE_CHECKING:
     from src.models.notifications import Notification
@@ -95,6 +95,19 @@ class Review(Base):
 
     # Optional free-text body
     text: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Moderation (docs/adr/0002): nothing is public until APPROVED.
+    moderation_status: Mapped[ModerationStatus] = mapped_column(
+        Enum(ModerationStatus, name="moderation_status"),
+        default=ModerationStatus.PENDING,
+        server_default=ModerationStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    moderation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)  # shown to the author
+    check_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    checking_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # lease held by a running check
 
     # Net reputation signals
     upvote_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

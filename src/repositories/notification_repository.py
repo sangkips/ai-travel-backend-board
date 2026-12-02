@@ -16,9 +16,12 @@ class NotificationRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def create(self, notification: Notification) -> Notification:
-        """Persist a new notification."""
+    async def create(self, notification: Notification, commit: bool = True) -> Notification:
+        """Persist a new notification (``commit=False`` makes it part of a larger transaction)."""
         self.db.add(notification)
+        if not commit:
+            await self.db.flush()
+            return notification
         await self.db.commit()
         await self.db.refresh(notification)
         return notification

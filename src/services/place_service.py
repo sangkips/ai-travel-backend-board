@@ -1,6 +1,7 @@
 """Place service – business logic for creating and querying places."""
 
 import uuid
+from datetime import date
 from typing import cast
 
 from geoalchemy2.shape import from_shape
@@ -125,6 +126,24 @@ class PlaceService:
             assert child.parent_place_id is not None
             children[child.parent_place_id].append(self._to_place_out(child, current_user_id))
         return children
+
+    async def ids_with_reviews(self, after: uuid.UUID | None, limit: int) -> list[uuid.UUID]:
+        """Return ids of reviewed places in id order, for batched refreshes."""
+        return await self._places.ids_with_reviews(after, limit)
+
+    async def refresh_ratings(self, place_ids: list[uuid.UUID], today: date | None = None) -> list[PlaceOut]:
+        """Recompute these places' ratings; return the ones whose Safety Label changed."""
+        before = {
+            p.id: compute_safety_label(p.average_safety_score, p.safety_rating_count)
+            for p in await self._places.get_by_ids(place_ids)
+        }
+        await self._places.refresh_aggregates(place_ids, today)
+        after = await self._places.get_by_ids(place_ids, fresh=True)
+        return [
+            self._to_place_out(p)
+            for p in after
+            if compute_safety_label(p.average_safety_score, p.safety_rating_count) != before.get(p.id)
+        ]
 
     async def get_my_places(self, user_id: uuid.UUID) -> list[PlaceListItem]:
         """Return all places added by the authenticated user."""

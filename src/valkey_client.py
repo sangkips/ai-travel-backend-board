@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import redis.asyncio as redis
 
 from src.settings import settings
@@ -11,5 +14,15 @@ async def get_valkey():
     try:
         yield client
 
+    finally:
+        await client.aclose()
+
+
+@asynccontextmanager
+async def open_valkey() -> AsyncIterator[redis.Redis]:
+    """Open a Valkey client outside a request (e.g. in a worker task)."""
+    client = redis.from_url(settings.VALKEY_URL, decode_responses=True)
+    try:
+        yield client
     finally:
         await client.aclose()

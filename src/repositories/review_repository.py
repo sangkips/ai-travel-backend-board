@@ -1,10 +1,12 @@
 """Review repository – all DB access for the reviews table."""
 
 import uuid
+from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.enums import ModerationStatus
 from src.models.reviews import Review
 
 
@@ -26,16 +28,25 @@ class ReviewRepository:
         result = await self.db.execute(select(Review).where(Review.id == review_id))
         return result.scalar_one_or_none()
 
+    async def refresh(self, review: Review) -> Review:
+        """Reload a review's columns from the database (e.g. after the worker changed it)."""
+        await self.db.refresh(review)
+        return review
+
     async def get_by_place(
         self,
         place_id: uuid.UUID,
         limit: int = 20,
         offset: int = 0,
+        viewer_id: uuid.UUID | None = None,
     ) -> list[Review]:
-        """Return reviews for a place ordered from newest to oldest."""
+        """Return a place's Approved reviews, plus the viewer's own in any status, newest first."""
+        visible = Review.moderation_status == ModerationStatus.APPROVED
+        if viewer_id is not None:
+            visible = or_(visible, Review.author_id == viewer_id)
         result = await self.db.execute(
             select(Review)
-            .where(Review.place_id == place_id)
+            .where(Review.place_id == place_id, visible)
             .order_by(Review.created_at.desc())
             .limit(limit)
             .offset(offset)
@@ -46,9 +57,84 @@ class ReviewRepository:
         self,
         author_id: uuid.UUID,
         limit: int = 20,
+        approved_only: bool = False,
     ) -> list[Review]:
-        """Return reviews written by a specific user."""
+        """Return reviews written by a specific user, newest first (optionally only Approved ones)."""
+        stmt = select(Review).where(Review.author_id == author_id)
+        if approved_only:
+            stmt = stmt.where(Review.moderation_status == ModerationStatus.APPROVED)
+        result = await self.db.execute(stmt.order_by(Review.created_at.desc()).limit(limit))
+        return list(result.scalars().all())
+
+    async def claim_for_check(self, review_id: uuid.UUID, now: datetime, lease: timedelta) -> Review | None:
+        """Atomically take a Pending review for checking; None if it isn't Pending, isn't due for a retry, or is taken.
+
+        The lease stops a second worker (or a re-queued job) checking the same
+        review at once; it lapses on its own if the worker dies mid-check.
+        """
+        claimed = await self.db.execute(
+            update(Review)
+            .where(
+                Review.id == review_id,
+                Review.moderation_status == ModerationStatus.PENDING,
+                # The first check runs at once; retries wait for their time,
+                # so queued duplicates can't skip the backoff.
+                or_(Review.check_attempts == 0, Review.next_check_at <= now),
+                or_(Review.checking_until.is_(None), Review.checking_until <= now),
+            )
+            .values(checking_until=now + lease)
+            .returning(Review.id)
+        )
+        await self.db.commit()
+        if claimed.scalar_one_or_none() is None:
+            return None
+        return await self.get_by_id(review_id)
+
+    async def set_moderation(
+        self, review: Review, status: ModerationStatus, reason: str | None, commit: bool = True
+    ) -> None:
+        """Record a review's Moderation Status and the reason shown to its author.
+
+        Pass ``commit=False`` to make it part of a larger transaction.
+        """
+        review.moderation_status = status
+        review.moderation_reason = reason
+        review.next_check_at = None
+        review.checking_until = None
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
+
+    async def schedule_retry(self, review: Review, attempts: int, next_check_at: datetime) -> None:
+        """Record a failed Automated Check, release the check lease, and set when to try again."""
+        review.check_attempts = attempts
+        review.next_check_at = next_check_at
+        review.checking_until = None
+        await self.db.commit()
+
+    async def commit(self) -> None:
+        """Commit the current transaction."""
+        await self.db.commit()
+
+    async def rollback(self) -> None:
+        """Abandon the current transaction's uncommitted changes."""
+        await self.db.rollback()
+
+    async def get_pending_due(self, now: datetime, limit: int) -> list[uuid.UUID]:
+        """Return ids of Pending reviews whose check is due and not under way, soonest-due first.
+
+        New reviews get a short grace period before they count as due, so the
+        sweeper only picks up checks whose job was lost or failed.
+        """
         result = await self.db.execute(
-            select(Review).where(Review.author_id == author_id).order_by(Review.created_at.desc()).limit(limit)
+            select(Review.id)
+            .where(
+                Review.moderation_status == ModerationStatus.PENDING,
+                Review.next_check_at <= now,
+                or_(Review.checking_until.is_(None), Review.checking_until <= now),
+            )
+            .order_by(Review.next_check_at)
+            .limit(limit)
         )
         return list(result.scalars().all())

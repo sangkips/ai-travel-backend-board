@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from strawberry.fastapi import GraphQLRouter
 
@@ -9,7 +12,19 @@ from src.api.routers.reviews import router as reviews_router
 from src.graphql.context import get_graphql_context
 from src.graphql.schema import schema as graphql_schema
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Connect to the task queue so requests can queue Automated Checks."""
+    from src.worker import broker
+
+    await broker.startup()
+    yield
+    await broker.shutdown()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="SafeTrail – Travel Safety & Discovery",
     description=(
         "A role-aware travel review platform where safety is a first-class filter. "

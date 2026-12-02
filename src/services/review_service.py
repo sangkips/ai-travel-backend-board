@@ -1,34 +1,39 @@
-"""Review service – the core business loop of the MVP.
+"""Review service – submitting and listing Reviews.
 
-Flow for create_review:
-  1. Insert the Review row.
-  2. Refresh denormalised aggregates on the parent Place.
-  3. If the reviewer is not the place creator → insert a Notification.
-  4. Return the ReviewOut schema.
+Flow for create_review (docs/adr/0002):
+  1. Insert the Review as PENDING.
+  2. No text → nothing to screen: approve it now (see ModerationService.approve).
+  3. Text → queue the Automated Check on the worker; the Review stays Pending
+     (in tests the in-memory broker runs the check before this returns).
 """
 
+import asyncio
+import logging
 import uuid
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import redis.asyncio as redis
 
-from src.events import (
-    place_security_channel,
-    publish,
-    review_added_channel,
-)
-from src.models.notifications import Notification
+from src.models.enums import UserRole
 from src.models.reviews import Review
+from src.repositories.events_repository import EventsRepository
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
-from src.schemas.places import compute_safety_label
 from src.schemas.reviews import CreateReviewInput, ReviewOut
-from src.services.place_service import PlaceService
+from src.services.moderation_service import ModerationService
+
+logger = logging.getLogger(__name__)
+
+# Queueing must not hang the request (the broker's socket has no read timeout, for the worker's sake).
+QUEUE_TIMEOUT_SECONDS = 2
+
+# If the queued check hasn't run by then, the sweeper re-queues it.
+CHECK_GRACE_PERIOD = timedelta(minutes=2)
 
 
 class ReviewService:
-    """Handles review creation, listing, and related side-effects."""
+    """Handles review creation and listing."""
 
     def __init__(
         self,
@@ -39,11 +44,9 @@ class ReviewService:
     ) -> None:
         self._reviews = review_repo
         self._places = place_repo
-        self._notifications = notification_repo
-        # Optional: when provided, real-time events are published for the
-        # GraphQL subscriptions. REST/GraphQL both inject it (see dependencies
-        # and the GraphQL context), so events fire regardless of entry point.
-        self._valkey = valkey
+        # Approval side-effects (aggregates, Discoverer notification, live
+        # events) belong to moderation; valkey is optional so events are best-effort.
+        self._moderation = ModerationService(review_repo, place_repo, notification_repo, EventsRepository(valkey))
 
     async def create_review(
         self,
@@ -51,98 +54,56 @@ class ReviewService:
         author_id: uuid.UUID,
         author_role: str,
     ) -> ReviewOut:
-        """Submit a review and trigger all downstream side-effects.
+        """Submit a Review for moderation and return it with its current Moderation Status.
 
         Raises ValueError if the place does not exist.
         """
-        from src.models.enums import UserRole  # local import avoids circular dep
-
-        place = await self._places.get_by_id(data.place_id)
-        if place is None:
+        if await self._places.get_by_id(data.place_id) is None:
             raise ValueError(f"Place {data.place_id} not found")
 
-        # Capture the safety label *before* this review shifts the aggregate.
-        old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count)
-
-        review = Review(
-            place_id=data.place_id,
-            author_id=author_id,
-            role_at_time=UserRole(author_role),
-            safety_score=data.safety_score,
-            tourism_type=data.tourism_type,
-            text=data.text,
-            visited_on=data.visited_on or date.today(),
-            food_rating=data.food_rating,
-            cleanliness_rating=data.cleanliness_rating,
-            value_rating=data.value_rating,
-            accessibility_rating=data.accessibility_rating,
-            transport_rating=data.transport_rating,
+        review = await self._reviews.create(
+            Review(
+                place_id=data.place_id,
+                author_id=author_id,
+                role_at_time=UserRole(author_role),
+                safety_score=data.safety_score,
+                tourism_type=data.tourism_type,
+                text=data.text,
+                visited_on=data.visited_on or date.today(),
+                food_rating=data.food_rating,
+                cleanliness_rating=data.cleanliness_rating,
+                value_rating=data.value_rating,
+                accessibility_rating=data.accessibility_rating,
+                transport_rating=data.transport_rating,
+                next_check_at=datetime.utcnow() + CHECK_GRACE_PERIOD,
+            )
         )
-        review = await self._reviews.create(review)
+        if not review.text:
+            await self._moderation.approve(review)
+        else:
+            from src.worker import check_review  # local import: the worker imports services
 
-        # Refresh denormalised columns on the Place row
-        await self._places.refresh_aggregates(data.place_id)
-
-        # Notify the place creator if they didn't write this review themselves
-        if place.created_by_id and place.created_by_id != author_id:
-            notif = Notification(
-                user_id=place.created_by_id,
-                place_id=place.id,
-                review_id=review.id,
-            )
-            await self._notifications.create(notif)
-
-        review_out = self._to_out(review)
-        await self._publish_events(place, author_id, review_out, old_label)
-        return review_out
-
-    async def _publish_events(
-        self,
-        place,
-        author_id: uuid.UUID,
-        review_out: ReviewOut,
-        old_label,
-    ) -> None:
-        """Emit real-time events for GraphQL subscriptions (best-effort)."""
-        if self._valkey is None:
-            return
-
-        # 1. Tell the place creator's stream a new review arrived.
-        if place.created_by_id and place.created_by_id != author_id:
-            await publish(
-                self._valkey,
-                review_added_channel(place.created_by_id),
-                review_out.model_dump(mode="json"),
-            )
-
-        # 2. If this review changed the place's safety label, alert watchers.
-        updated = await self._places.get_by_id(place.id)
-        if updated is None:
-            return
-        new_label = compute_safety_label(updated.average_safety_score, updated.safety_rating_count)
-        if new_label != old_label:
-            place_out = PlaceService(self._places)._to_place_out(updated)
-            await publish(
-                self._valkey,
-                place_security_channel(place.id),
-                place_out.model_dump(mode="json"),
-            )
+            try:
+                await asyncio.wait_for(check_review.kiq(str(review.id)), QUEUE_TIMEOUT_SECONDS)
+            except Exception:  # noqa: BLE001 -- the review is saved; the sweeper queues it after the grace period
+                logger.exception("Could not queue the Automated Check for review %s", review.id)
+            review = await self._reviews.refresh(review)
+        return ReviewOut.from_review(review)
 
     async def get_place_reviews(
         self,
         place_id: uuid.UUID,
         limit: int = 20,
         offset: int = 0,
+        viewer_id: uuid.UUID | None = None,
     ) -> list[ReviewOut]:
-        """Return paginated reviews for a place."""
-        reviews = await self._reviews.get_by_place(place_id, limit=limit, offset=offset)
-        return [self._to_out(r) for r in reviews]
+        """Return a place's Approved reviews, plus the viewer's own in any status."""
+        reviews = await self._reviews.get_by_place(place_id, limit=limit, offset=offset, viewer_id=viewer_id)
+        return [ReviewOut.from_review(r) for r in reviews]
 
-    async def get_my_reviews(self, author_id: uuid.UUID) -> list[ReviewOut]:
-        """Return reviews written by the authenticated user."""
-        reviews = await self._reviews.get_by_author(author_id)
-        return [self._to_out(r) for r in reviews]
-
-    @staticmethod
-    def _to_out(review: Review) -> ReviewOut:
-        return ReviewOut.from_review(review)
+    async def get_my_reviews(
+        self, author_id: uuid.UUID, approved_only: bool = False, limit: int = 20
+    ) -> list[ReviewOut]:
+        """Return reviews written by the authenticated user, in any Moderation Status unless ``approved_only``."""
+        reviews = await self._reviews.get_by_author(author_id, limit=limit, approved_only=approved_only)
+        return [ReviewOut.from_review(r) for r in reviews]
