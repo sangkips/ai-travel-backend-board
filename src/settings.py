@@ -52,6 +52,16 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str | None = None  # a current model id from Google AI Studio
 
+    # Photo storage: Cloudflare R2 in production, any S3-compatible server locally.
+    # Uploads land in the private incoming bucket; only Approved, cleaned Photos
+    # reach the public bucket, served from PHOTO_PUBLIC_BASE_URL.
+    STORAGE_ENDPOINT_URL: str
+    STORAGE_ACCESS_KEY_ID: str
+    STORAGE_SECRET_ACCESS_KEY: str
+    PHOTO_INCOMING_BUCKET: str
+    PHOTO_PUBLIC_BUCKET: str
+    PHOTO_PUBLIC_BASE_URL: str
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # Rewrite docker service hostnames to localhost when not in Docker,

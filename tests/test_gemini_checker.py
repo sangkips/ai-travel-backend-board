@@ -106,3 +106,27 @@ async def test_review_text_cannot_close_the_review_block_early():
     sent = str(models.calls[0]["contents"])
     assert sent.count("</review>") == 1
     assert sent.rstrip().endswith("</review>")
+
+
+async def test_a_photo_is_sent_as_an_image_and_judged_by_the_photo_rules():
+    checker, models = _checker(_verdict("REJECTED", "Shows explicit content"))
+
+    verdict = await checker.check_photo(b"\xff\xd8jpeg-bytes", "image/jpeg")
+
+    assert verdict == Verdict(ModerationStatus.REJECTED, "Shows explicit content")
+    [call] = models.calls
+    assert call["model"] == "gemini-test-model"
+    [image] = [part.inline_data for part in call["contents"] if isinstance(part, types.Part) and part.inline_data]
+    assert image.data == b"\xff\xd8jpeg-bytes"
+    assert image.mime_type == "image/jpeg"
+    assert "photo" in call["config"].system_instruction.lower()
+
+
+async def test_a_photo_blocked_by_the_providers_own_filters_goes_to_a_moderator():
+    # Regression guard: Photos share the text path's filter handling (_judge).
+    blocked = types.GenerateContentResponse(
+        prompt_feedback=types.GenerateContentResponsePromptFeedback(block_reason=types.BlockedReason.SAFETY)
+    )
+    checker, _ = _checker(blocked)
+    verdict = await checker.check_photo(b"\xff\xd8", "image/jpeg")
+    assert verdict.outcome is ModerationStatus.NEEDS_REVIEW

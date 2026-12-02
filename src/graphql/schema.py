@@ -22,6 +22,8 @@ from src.events import place_security_channel, review_added_channel, subscribe
 from src.graphql.context import user_from_context
 from src.models.enums import Aspect, ModerationStatus, PlaceKind, SafetyLabel, TourismType, UserRole
 from src.repositories.notification_repository import NotificationRepository
+from src.repositories.photo_repository import PhotoRepository
+from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
 from src.repositories.user_repository import UserRepository
@@ -35,6 +37,7 @@ from src.schemas.reviews import ReviewOut
 from src.schemas.reviews import VoteInput as VoteSchema
 from src.services.auth_service import AuthService
 from src.services.notification_service import NotificationService
+from src.services.photo_service import PhotoService
 from src.services.place_service import PlaceService
 from src.services.review_service import ReviewService
 from src.services.vote_service import VoteService
@@ -48,6 +51,9 @@ GQLPlaceKind = strawberry.enum(PlaceKind)
 GQLAspect = strawberry.enum(Aspect)
 GQLModerationStatus = strawberry.enum(ModerationStatus)
 GQLSafetyLabel = strawberry.enum(SafetyLabel)
+
+# The most Photos one gallery field returns.
+MAX_GALLERY_PAGE = 50
 
 
 # ---------------------------------------------------------------------------
@@ -82,6 +88,28 @@ class GQLChildSafetySummary:
     caution: int
     avoid: int
     unrated: int
+
+
+@strawberry.type
+class GQLPhoto:
+    """A Photo on a Review; ``url`` and ``thumbnailUrl`` serve files only once it is Approved."""
+
+    id: strawberry.ID
+    review_id: strawberry.ID
+    place_id: strawberry.ID
+    url: str
+    thumbnail_url: str
+    moderation_status: GQLModerationStatus  # type: ignore[valid-type]
+    moderation_reason: str | None
+    created_at: datetime
+
+
+@strawberry.type
+class GQLPhotoUpload:
+    """Where to PUT a Photo's bytes (with the same Content-Type), before calling confirmPhotoUpload."""
+
+    photo_id: strawberry.ID
+    upload_url: str
 
 
 @strawberry.type
@@ -128,6 +156,20 @@ class GQLPlace:
         children = await info.context["place_loaders"].children.load(uuid.UUID(self.id))
         return GQLChildSafetySummary(**ChildSafetySummary.of(children).model_dump())
 
+    @strawberry.field
+    async def photos(self, info: Info, limit: int = 20) -> list[GQLPhoto]:
+        """The Place's Gallery: its newest public Photos, at most ``limit`` (up to 50)."""
+        if not 1 <= limit <= MAX_GALLERY_PAGE:
+            raise GraphQLError(f"limit must be between 1 and {MAX_GALLERY_PAGE}")
+        photos = await info.context["place_loaders"].gallery.load((uuid.UUID(self.id), limit))
+        return [_gql_photo(p) for p in photos]
+
+    @strawberry.field
+    async def cover_photo(self, info: Info) -> GQLPhoto | None:
+        """The Photo shown for this Place: from its highest-voted Review, the newest on ties."""
+        cover = await info.context["place_loaders"].cover.load(uuid.UUID(self.id))
+        return _gql_photo(cover) if cover else None
+
 
 @strawberry.type
 class GQLReview:
@@ -153,6 +195,12 @@ class GQLReview:
     downvote_count: int
     my_vote: bool | None
     created_at: datetime
+
+    @strawberry.field
+    async def photos(self, info: Info) -> list[GQLPhoto]:
+        """The Review's Approved Photos; its author also sees their others, with each one's Moderation Status."""
+        photos = await info.context["place_loaders"].review_photos.load(uuid.UUID(self.id))
+        return [_gql_photo(p) for p in photos]
 
 
 @strawberry.type
@@ -322,6 +370,24 @@ def _gql_review(r) -> GQLReview:
         my_vote=r.my_vote,
         created_at=r.created_at,
     )
+
+
+def _gql_photo(p) -> GQLPhoto:
+    return GQLPhoto(
+        id=strawberry.ID(str(p.id)),
+        review_id=strawberry.ID(str(p.review_id)),
+        place_id=strawberry.ID(str(p.place_id)),
+        url=p.url,
+        thumbnail_url=p.thumbnail_url,
+        moderation_status=p.moderation_status,
+        moderation_reason=p.moderation_reason,
+        created_at=p.created_at,
+    )
+
+
+def _photo_service(info: Info) -> PhotoService:
+    db = info.context["db"]
+    return PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository())
 
 
 def _gql_notification(n) -> GQLNotification:
@@ -571,6 +637,26 @@ class Mutation:
         except ValueError as exc:
             raise GraphQLError(str(exc)) from exc
         return _gql_review(review)
+
+    @strawberry.mutation
+    async def request_photo_upload(self, info: Info, review_id: uuid.UUID, content_type: str) -> GQLPhotoUpload:
+        """Start adding a Photo to your Review: returns a short-lived URL to PUT the image to."""
+        user = _require_user(info)
+        try:
+            upload = await _photo_service(info).request_upload(review_id, content_type, user["user_id"])
+        except ValueError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return GQLPhotoUpload(photo_id=strawberry.ID(str(upload.photo_id)), upload_url=upload.upload_url)
+
+    @strawberry.mutation
+    async def confirm_photo_upload(self, info: Info, photo_id: uuid.UUID) -> GQLPhoto:
+        """Tell the server the Photo's bytes are uploaded, so it can be screened and published."""
+        user = _require_user(info)
+        try:
+            photo = await _photo_service(info).confirm_upload(photo_id, user["user_id"])
+        except ValueError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return _gql_photo(photo)
 
     @strawberry.mutation
     async def mark_notification_read(self, info: Info, notification_id: uuid.UUID) -> bool:

@@ -209,5 +209,6 @@ setup_project.sh
 create_gh_issues.sh
 
 .env.*
+!.env.example
 .gitignore
 init-db.sh

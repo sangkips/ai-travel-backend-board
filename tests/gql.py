@@ -56,19 +56,20 @@ async def review(
     safety: int,
     visited_on: str | None = None,
     **aspect_ratings: int,
-) -> None:
-    """Submit a review with a Safety rating, optional visit date, and other Aspect Ratings.
+) -> str:
+    """Submit a review with a Safety rating, optional visit date, and other Aspect Ratings; return its id.
 
     Aspect Ratings are passed by GraphQL field name, e.g. ``foodRating=4``.
     """
     visited = f', visitedOn: "{visited_on}"' if visited_on else ""
     others = "".join(f", {field}: {value}" for field, value in aspect_ratings.items())
-    await data(
+    d = await data(
         client,
         f'mutation {{ createReview(data: {{placeId: "{place_id}", safetyScore: {safety},'
         f" tourismType: NATURE{visited}{others}}}) {{ id }} }}",
         token=token,
     )
+    return d["createReview"]["id"]
 
 
 async def place_safety(client: httpx.AsyncClient, place_id: str) -> dict:

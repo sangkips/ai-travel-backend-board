@@ -73,6 +73,15 @@ jobs:
       - name: Run pyright
         run: uv run pyright
 
+      # Service containers can't take a command, so the S3 stand-in for Cloudflare R2 starts here.
+      # tests/conftest.py points the Photo tests at it on port 58333 and creates the buckets.
+      - name: Start S3-compatible photo storage
+        run: |
+          docker run -d --name s3 -p 58333:8333 -v "$PWD/docker/seaweedfs-s3.json:/etc/s3.json:ro" \
+            chrislusf/seaweedfs:3.80 server -s3 -s3.config=/etc/s3.json -dir=/data
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:58333/ && exit 0; sleep 2; done
+          docker logs s3; exit 1
+
       - name: Run pytest
         env:
           ENVIRONMENT: test

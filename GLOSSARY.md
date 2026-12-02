@@ -65,8 +65,16 @@ _Avoid_: Current role, user type
 ## Photos
 
 **Photo**:
-An image a reviewer took at a Place, attached to their Review and shown in the Place's gallery.
+An image a reviewer took at a Place, attached to their Review and shown in the Place's gallery. Up to 10 per Review (Rejected ones don't count). It is published only with its location and camera details removed, and only when both it and its Review are Approved.
 _Avoid_: Image, media, picture, upload
+
+**Gallery**:
+A Place's public Photos, newest first.
+_Avoid_: Album, media
+
+**Cover Photo**:
+The one Photo shown for a Place: from its highest-voted Review, the newest on ties.
+_Avoid_: Thumbnail, hero image
 
 ## Moderation
 

@@ -1,0 +1,13 @@
+{
+  "identities": [
+    {
+      "name": "safetrail-dev",
+      "credentials": [{"accessKey": "safetrail", "secretKey": "safetrail-secret"}],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read:safetrail-photos"]
+    }
+  ]
+}

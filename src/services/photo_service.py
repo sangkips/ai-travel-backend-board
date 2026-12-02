@@ -1,0 +1,176 @@
+"""Photo service – uploading Photos to Reviews and screening them.
+
+Flow:
+  1. requestPhotoUpload creates a PENDING Photo and a presigned URL; the
+     client PUTs the original straight to object storage.
+  2. confirmPhotoUpload queues ``process_photo`` on the worker.
+  3. The worker strips EXIF, makes a thumbnail, runs the Automated Check on
+     the cleaned image, publishes it if Approved, and deletes the original.
+"""
+
+import asyncio
+import logging
+import uuid
+from datetime import datetime, timedelta
+
+from src.models.enums import ModerationStatus
+from src.models.photos import Photo
+from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
+from src.repositories.photo_repository import PhotoRepository
+from src.repositories.photo_storage_repository import PhotoStorageRepository
+from src.repositories.review_repository import ReviewRepository
+from src.schemas.photos import PhotoOut, PhotoUpload
+from src.services.moderation_service import CHECK_LEASE, GAVE_UP_REASON, next_attempt_at
+from src.services.photo_images import UNREADABLE, UnusableImageError, clean
+
+logger = logging.getLogger(__name__)
+
+QUEUE_TIMEOUT_SECONDS = 2
+# If the queued processing hasn't run by then, the sweeper re-queues it.
+PROCESSING_GRACE_PERIOD = timedelta(minutes=2)
+# Uploads not confirmed by then are abandoned (their upload links expired long before).
+ABANDONED_AFTER = timedelta(hours=1)
+
+PHOTO_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+MAX_PHOTOS_PER_REVIEW = 10
+# R2 can't cap an upload's size in its presigned URL, so the cap is enforced once it has landed.
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+TOO_BIG = "Photos can be at most 10 MB"
+
+
+class PhotoService:
+    """Moves Photos from upload to their Place's gallery."""
+
+    def __init__(
+        self,
+        photo_repo: PhotoRepository,
+        review_repo: ReviewRepository,
+        storage: PhotoStorageRepository,
+        checker: ContentChecker | None = None,
+    ) -> None:
+        self._photos = photo_repo
+        self._reviews = review_repo
+        self._storage = storage
+        self._checker = checker
+
+    async def request_upload(self, review_id: uuid.UUID, content_type: str, user_id: uuid.UUID) -> PhotoUpload:
+        """Create a Pending Photo on a Review and return where to upload its bytes."""
+        if content_type not in PHOTO_CONTENT_TYPES:
+            raise ValueError("Photos must be JPEG, PNG or WebP")
+        review = await self._reviews.get_by_id(review_id)
+        if review is None:
+            raise ValueError(f"Review {review_id} not found")
+        if review.author_id != user_id:
+            raise ValueError("Only the Review's author can add Photos to it")
+        if review.moderation_status is ModerationStatus.REJECTED:
+            raise ValueError("Photos can't be added to a Rejected Review")
+        if await self._photos.count_on_review(review.id) >= MAX_PHOTOS_PER_REVIEW:
+            await self._photos.rollback()
+            raise ValueError(f"A Review can have at most {MAX_PHOTOS_PER_REVIEW} Photos")
+        photo = await self._photos.create(
+            Photo(review_id=review.id, place_id=review.place_id, author_id=user_id, content_type=content_type)
+        )
+        return PhotoUpload(photo_id=photo.id, upload_url=self._storage.upload_url(photo.id, content_type))
+
+    async def confirm_upload(self, photo_id: uuid.UUID, user_id: uuid.UUID) -> PhotoOut:
+        """Queue an uploaded Photo for processing; returns it with its current Moderation Status."""
+        photo = await self._photos.get_by_id(photo_id)
+        if photo is None:
+            raise ValueError(f"Photo {photo_id} not found")
+        if photo.author_id != user_id:
+            raise ValueError("Only the Review's author can add Photos to it")
+        if photo.moderation_status is not ModerationStatus.PENDING or photo.next_check_at is not None:
+            return PhotoOut.from_photo(photo)  # already confirmed: the worker and sweeper own it now
+        size = await self._storage.upload_size(photo.id)
+        if size is None:
+            raise ValueError("Upload the Photo before confirming it")
+        if size == 0 or size > MAX_PHOTO_BYTES:
+            await self._storage.delete_upload(photo.id)
+            await self._photos.set_moderation(photo, ModerationStatus.REJECTED, UNREADABLE if size == 0 else TOO_BIG)
+            return PhotoOut.from_photo(photo)
+        if not await self._photos.mark_confirmed(photo.id, datetime.utcnow() + PROCESSING_GRACE_PERIOD):
+            # Discarded as abandoned while we checked the upload, or confirmed by a concurrent call.
+            current = await self._photos.get_by_id(photo.id)
+            if current is None:
+                raise ValueError(f"Photo {photo_id} not found")
+            return PhotoOut.from_photo(current)
+        from src.worker import process_photo  # local import: the worker imports services
+
+        try:
+            await asyncio.wait_for(process_photo.kiq(str(photo.id)), QUEUE_TIMEOUT_SECONDS)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not queue processing for photo %s", photo.id)
+        return PhotoOut.from_photo(await self._photos.refresh(photo))
+
+    async def process(self, photo_id: uuid.UUID, now: datetime) -> None:
+        """Clean an uploaded Photo, run the Automated Check, and publish it if Approved.
+
+        If any step fails the Photo stays Pending with a retry scheduled, until
+        ``GIVE_UP_AFTER`` has passed; then it Needs Review.
+        """
+        photo = await self._photos.claim_for_check(photo_id, now, CHECK_LEASE)
+        if photo is None:
+            return
+        assert self._checker is not None, "processing Photos needs a ContentChecker"
+        try:
+            verdict = await self._screen_and_publish(photo)
+        except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
+            if not isinstance(exc, CheckUnavailableError):
+                logger.exception("Processing failed unexpectedly for photo %s", photo.id)
+            await self._record_failure(photo, now)
+            return
+        await self._photos.set_moderation(photo, verdict.outcome, verdict.reason)
+        if verdict.outcome is not ModerationStatus.NEEDS_REVIEW:  # a Moderator will need the (private) original
+            try:
+                await self._storage.delete_upload(photo.id)
+            except Exception:  # noqa: BLE001 -- the Photo is decided; a stray original is left to the bucket's lifecycle rule
+                logger.exception("Could not delete the original of photo %s", photo.id)
+
+    async def _screen_and_publish(self, photo: Photo) -> Verdict:
+        """Clean the upload and run the Automated Check, publishing the cleaned files if Approved."""
+        assert self._checker is not None
+        original = await self._storage.read_upload(photo.id, MAX_PHOTO_BYTES)
+        try:
+            if len(original) > MAX_PHOTO_BYTES:  # swapped for a bigger file after it was confirmed
+                raise UnusableImageError(TOO_BIG)
+            cleaned = await asyncio.to_thread(clean, original)  # seconds of CPU: keep the loop free
+        except UnusableImageError as exc:
+            return Verdict(ModerationStatus.REJECTED, exc.reason)
+        verdict = await self._checker.check_photo(cleaned.for_check, "image/jpeg")
+        if verdict.outcome is ModerationStatus.APPROVED:
+            await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type)
+        return verdict
+
+    async def _record_failure(self, photo: Photo, now: datetime) -> None:
+        retry_at = next_attempt_at(photo.created_at, photo.check_attempts + 1, now)
+        if retry_at is None:
+            await self._photos.set_moderation(photo, ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
+        else:
+            await self._photos.schedule_retry(photo, photo.check_attempts + 1, retry_at)
+
+    async def due_for_check(self, now: datetime, limit: int = 100) -> list[uuid.UUID]:
+        """Pending Photos whose check is due."""
+        return await self._photos.get_pending_due(now, limit)
+
+    async def galleries(self, place_ids: list[uuid.UUID], limit: int) -> dict[uuid.UUID, list[PhotoOut]]:
+        """Each Place's ``limit`` newest visible Photos, batched."""
+        found = await self._photos.gallery_of(place_ids, limit)
+        return {place_id: [PhotoOut.from_photo(p) for p in photos] for place_id, photos in found.items()}
+
+    async def covers(self, place_ids: list[uuid.UUID]) -> dict[uuid.UUID, PhotoOut]:
+        """Each Place's cover photo (Places without one are left out), batched."""
+        return {place_id: PhotoOut.from_photo(p) for place_id, p in (await self._photos.covers_of(place_ids)).items()}
+
+    async def on_reviews(
+        self, review_ids: list[uuid.UUID], viewer_id: uuid.UUID | None
+    ) -> dict[uuid.UUID, list[PhotoOut]]:
+        """Each Review's Photos as ``viewer_id`` may see them, batched."""
+        found = await self._photos.on_reviews(review_ids, viewer_id)
+        return {review_id: [PhotoOut.from_photo(p) for p in photos] for review_id, photos in found.items()}
+
+    async def discard_abandoned(self, now: datetime) -> int:
+        """Delete Photos whose upload was never confirmed, and anything uploaded for them; return how many."""
+        photo_ids = await self._photos.delete_unconfirmed(now - ABANDONED_AFTER)
+        if photo_ids:
+            await self._storage.delete_uploads(photo_ids)
+        return len(photo_ids)

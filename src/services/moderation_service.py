@@ -29,6 +29,14 @@ GIVE_UP_AFTER = timedelta(hours=24)
 RETRY_GAPS = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2)]
 # How long a running check holds a review; longer than any provider timeout.
 CHECK_LEASE = timedelta(minutes=5)
+GAVE_UP_REASON = "The Automated Check was unavailable for 24 hours"
+
+
+def next_attempt_at(submitted_at: datetime, attempts: int, now: datetime) -> datetime | None:
+    """When to retry after the ``attempts``-th failed check, or None once a Moderator should take over."""
+    if now - submitted_at >= GIVE_UP_AFTER:
+        return None
+    return now + RETRY_GAPS[min(attempts, len(RETRY_GAPS)) - 1]
 
 
 class ModerationService:
@@ -81,14 +89,11 @@ class ModerationService:
 
     async def _record_failure(self, review: Review, now: datetime) -> None:
         """Schedule the next attempt, or hand the review to a Moderator after ``GIVE_UP_AFTER``."""
-        if now - review.created_at >= GIVE_UP_AFTER:
-            await self._reviews.set_moderation(
-                review, ModerationStatus.NEEDS_REVIEW, "The Automated Check was unavailable for 24 hours"
-            )
+        retry_at = next_attempt_at(review.created_at, review.check_attempts + 1, now)
+        if retry_at is None:
+            await self._reviews.set_moderation(review, ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
             return
-        attempts = review.check_attempts + 1
-        gap = RETRY_GAPS[min(attempts, len(RETRY_GAPS)) - 1]
-        await self._reviews.schedule_retry(review, attempts, now + gap)
+        await self._reviews.schedule_retry(review, review.check_attempts + 1, retry_at)
 
     async def approve(self, review: Review) -> None:
         """Publish a Review: it now counts, its Discoverer is told, and watchers get events.

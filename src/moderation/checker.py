@@ -23,8 +23,12 @@ class CheckUnavailableError(Exception):
 
 
 class ContentChecker(Protocol):
-    """Screens user-written text before it can be published."""
+    """Screens user-written text and Photos before they can be published."""
 
     async def check(self, text: str) -> Verdict:
         """Return a Verdict for ``text``, or raise CheckUnavailableError."""
+        ...
+
+    async def check_photo(self, photo: bytes, content_type: str) -> Verdict:
+        """Return a Verdict for a Photo, or raise CheckUnavailableError."""
         ...
