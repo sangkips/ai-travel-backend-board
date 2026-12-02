@@ -10,6 +10,13 @@ import os
 
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("DOCKER_ENV", "false")
+# Photo storage: an S3-compatible server standing in for Cloudflare R2 (see CLAUDE.md).
+os.environ.setdefault("STORAGE_ENDPOINT_URL", "http://localhost:58333")
+os.environ.setdefault("STORAGE_ACCESS_KEY_ID", "safetrail")
+os.environ.setdefault("STORAGE_SECRET_ACCESS_KEY", "safetrail-secret")
+os.environ.setdefault("PHOTO_INCOMING_BUCKET", "safetrail-incoming")
+os.environ.setdefault("PHOTO_PUBLIC_BUCKET", "safetrail-photos")
+os.environ.setdefault("PHOTO_PUBLIC_BASE_URL", "http://localhost:58333/safetrail-photos")
 
 import httpx
 import pytest_asyncio
@@ -60,6 +67,48 @@ async def client(db_schema, valkey_up):
         yield c
 
 
+@pytest_asyncio.fixture
+async def storage():
+    """Ensure the photo buckets exist on the S3-compatible test server; skip if it's unreachable."""
+    import boto3
+    import pytest
+    from botocore.config import Config
+
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=os.environ["STORAGE_ENDPOINT_URL"],
+        aws_access_key_id=os.environ["STORAGE_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["STORAGE_SECRET_ACCESS_KEY"],
+        region_name="auto",
+        config=Config(
+            signature_version="s3v4", s3={"addressing_style": "path"}, connect_timeout=2, retries={"max_attempts": 1}
+        ),
+    )
+    try:
+        existing = {b["Name"] for b in s3.list_buckets().get("Buckets", [])}
+        for bucket in (os.environ["PHOTO_INCOMING_BUCKET"], os.environ["PHOTO_PUBLIC_BUCKET"]):
+            if bucket not in existing:
+                s3.create_bucket(Bucket=bucket)
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"photo storage not available: {exc}")
+    yield s3
+
+
+@pytest_asyncio.fixture
+async def statements():
+    """Record the SQL statements the app runs during a test (to prove nested fields batch)."""
+    from sqlalchemy import event
+
+    seen: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    yield seen
+    event.remove(engine.sync_engine, "before_cursor_execute", record)
+
+
 class ScriptedChecker:
     """A stand-in Automated Check whose verdict each test chooses."""
 
@@ -68,6 +117,9 @@ class ScriptedChecker:
         self.reason: str | None = None
         self.checked_texts: list[str] = []
         self.delay = 0.0
+        self.photo_outcome = "APPROVED"
+        self.photo_reason: str | None = None
+        self.checked_photos: list[bytes] = []
 
     def approve(self) -> None:
         self.outcome, self.reason = "APPROVED", None
@@ -98,6 +150,18 @@ class ScriptedChecker:
         if self.outcome == "UNAVAILABLE":
             raise CheckUnavailableError("scripted outage")
         return Verdict(ModerationStatus(self.outcome), self.reason)
+
+    async def check_photo(self, photo: bytes, content_type: str):
+        import asyncio
+
+        from src.models.enums import ModerationStatus
+        from src.moderation.checker import CheckUnavailableError, Verdict
+
+        self.checked_photos.append(photo)
+        await asyncio.sleep(self.delay)
+        if self.photo_outcome == "UNAVAILABLE":
+            raise CheckUnavailableError("scripted outage")
+        return Verdict(ModerationStatus(self.photo_outcome), self.photo_reason)
 
 
 @pytest_asyncio.fixture

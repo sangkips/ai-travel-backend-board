@@ -17,9 +17,12 @@ import src.moderation
 from src.database import AsyncSessionLocal
 from src.repositories.events_repository import EventsRepository
 from src.repositories.notification_repository import NotificationRepository
+from src.repositories.photo_repository import PhotoRepository
+from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
 from src.services.moderation_service import ModerationService
+from src.services.photo_service import PhotoService
 from src.services.place_service import PlaceService
 from src.settings import settings
 from src.valkey_client import open_valkey
@@ -55,6 +58,37 @@ async def check_review(review_id: str, now: str | None = None) -> None:
             src.moderation.get_checker(),
         )
         await service.check_review(uuid.UUID(review_id), _now(now))
+
+
+@broker.task(task_name="process_photo")
+async def process_photo(photo_id: str, now: str | None = None) -> None:
+    """Clean an uploaded Photo, run its Automated Check, and publish it if Approved (``now`` is for tests)."""
+    async with AsyncSessionLocal() as db:
+        service = PhotoService(
+            PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository(), src.moderation.get_checker()
+        )
+        await service.process(uuid.UUID(photo_id), _now(now))
+
+
+@broker.task(task_name="sweep_pending_photos", schedule=[{"cron": "* * * * *"}])
+async def sweep_pending_photos(now: str | None = None) -> list[str]:
+    """Re-queue Pending Photos whose processing is overdue (lost job or scheduled retry)."""
+    async with AsyncSessionLocal() as db:
+        due = await PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()).due_for_check(
+            _now(now)
+        )
+    for photo_id in due:
+        await process_photo.kiq(str(photo_id), now)
+    return [str(photo_id) for photo_id in due]
+
+
+@broker.task(task_name="discard_abandoned_uploads", schedule=[{"cron": "17 * * * *"}])
+async def discard_abandoned_uploads(now: str | None = None) -> int:
+    """Hourly: delete Photos whose upload was requested but never confirmed, freeing their Review's places."""
+    async with AsyncSessionLocal() as db:
+        return await PhotoService(
+            PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()
+        ).discard_abandoned(_now(now))
 
 
 @broker.task(task_name="sweep_pending_reviews", schedule=[{"cron": "* * * * *"}])
