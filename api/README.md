@@ -35,7 +35,7 @@ Photos need object storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY
 ```sh
 # from the repo root (the root Makefile covers every app)
 make dev          # postgres, valkey, s3, api, worker, scheduler via the root docker-compose.yml (migrations run on start)
-make api-sync     # local virtualenv from requirements.txt (in api/.venv)
+make api-sync     # local virtualenv from requirements-dev.txt: runtime + test tools (in api/.venv)
 make api-run      # api on the host with reload
 ```
 

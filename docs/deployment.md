@@ -6,7 +6,7 @@ Things a staging or production deploy needs that `make dev` sets up for you. The
 
 Since the monorepo move, the backend is in `api/`: its env files are `api/.env.dev`, `api/.env.staging`, `api/.env.prod` (copy from `api/.env.example`), and `make` targets run from the repo root (one Makefile for every app). On a machine set up before the move, move the existing files: `mv .env.dev .env.staging .env.prod api/` (whichever exist), then `make prod` (or `dev`, `staging`) from the root. Other whole-stack targets take the same environment: `make build env=prod`, `make logs env=prod`, `make moderator email=... env=prod`; without `env=` they act on dev. `make rebuild` deletes the database volumes and refuses to run unless `env=dev`.
 
-On a fresh Postgres volume, the `init-db.sh/01_create_databases.sh` script (kept out of git, next to `docker-compose.yml`) creates the `travel_staging` and `travel_prod` databases; set a strong `POSTGRES_PASSWORD` in `api/.env.staging` / `api/.env.prod`, since compose now reads it from there.
+On a fresh Postgres volume, the `init-db.sh/01_create_databases.sh` script (kept out of git, next to `docker-compose.yml`) creates the `travel_staging` and `travel_prod` databases; `POSTGRES_PASSWORD` in `api/.env.<env>` sets the Postgres password only when that volume is first created (compose reads it from there); on an existing volume, change it with `ALTER USER travel PASSWORD '...'` and update `DATABASE_URL` to match.
 
 ## Postgres extensions
 

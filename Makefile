@@ -86,10 +86,10 @@ api-check-all:
 	cd api && uv run ruff check . && uv run ruff format --check . && uv run pyright
 
 api-sync:
-	cd api && uv venv --clear && uv pip install -r requirements.txt
+	cd api && uv venv --clear && uv pip install -r requirements-dev.txt
 
 api-install:
-	cd api && uv pip install -r requirements.txt
+	cd api && uv pip install -r requirements-dev.txt
 
 # Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
 dev-buckets:

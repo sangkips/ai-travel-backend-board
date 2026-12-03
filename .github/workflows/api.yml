@@ -7,7 +7,7 @@ on:
     branches:
       - develop
     types: [opened, synchronize, reopened]
-    paths: ['api/**', 'docker-compose.yml', '.github/workflows/api.yml']
+    paths: ['api/**', 'docker-compose.yml', 'Makefile', '.github/workflows/api.yml']
   schedule:
     # Weekly Monday 06:00 UTC – re-scan develop for newly disclosed CVEs even when nothing changes.
     - cron: '0 6 * * 1'
@@ -72,14 +72,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: api/.venv
-          key: ${{ runner.os }}-uv-${{ hashFiles('api/requirements.txt') }}
+          key: ${{ runner.os }}-uv-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
           restore-keys: |
             ${{ runner.os }}-uv-
 
       - name: Install dependencies
         run: |
           uv venv --clear
-          uv pip install -r requirements.txt
+          uv pip install -r requirements-dev.txt  # runtime + test/CI tools
 
       - name: Run ruff (lint and format check)
         run: uv run ruff check . && uv run ruff format --check .
@@ -111,7 +111,7 @@ jobs:
         run: uv run bandit -r src --severity-level medium --confidence-level medium
 
       - name: Run pip-audit (dependency vulnerabilities)
-        run: uv run pip-audit -r requirements.txt
+        run: uv run pip-audit -r requirements-dev.txt
 
       # ── Security: scan the source BEFORE building the image ──────────────
       # Flags vulnerable dependencies, hardcoded secrets, and Dockerfile/IaC
