@@ -88,3 +88,16 @@ async def test_rest_lists_only_show_approved_reviews(client: httpx.AsyncClient, 
     mine = await client.get("/api/v1/reviews/mine", headers=_auth(token))
     assert listed.json() == []
     assert mine.json() == []
+
+
+async def test_rest_place_creation_answers_bad_names_with_client_errors(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    await client.post("/api/v1/places", json={"name": "Rest Lodge", "lat": -1.5, "lng": 35.1}, headers=_auth(token))
+
+    blank = await client.post("/api/v1/places", json={"name": "  ", "lat": -1.5, "lng": 35.1}, headers=_auth(token))
+    taken = await client.post(
+        "/api/v1/places", json={"name": "rest  lodge", "lat": -1.5, "lng": 35.1}, headers=_auth(token)
+    )
+
+    assert (blank.status_code, blank.json()) == (400, {"detail": "A Place needs a name"})
+    assert (taken.status_code, taken.json()) == (409, {"detail": 'You\'ve already added a Place called "rest lodge"'})

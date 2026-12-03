@@ -14,7 +14,7 @@ from src.schemas.places import (
     RestPlaceListItem,
     RestPlaceOut,
 )
-from src.services.place_service import PlaceService
+from src.services.place_service import NameAlreadyUsedError, PlaceService
 
 router = APIRouter(prefix="/places", tags=["places"])
 
@@ -31,7 +31,12 @@ async def create_place(
     service: PlaceService = Depends(get_place_service),
 ) -> PlaceOut:
     """Add a new named location. The creator receives notifications when others review it."""
-    return await service.create_place(CreatePlaceInput(**body.model_dump()), created_by_id=current_user["user_id"])
+    try:
+        return await service.create_place(CreatePlaceInput(**body.model_dump()), created_by_id=current_user["user_id"])
+    except NameAlreadyUsedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.get(

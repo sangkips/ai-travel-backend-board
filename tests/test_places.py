@@ -240,3 +240,37 @@ async def test_another_user_may_add_a_place_with_a_name_someone_else_used(client
     d = await data(client, add_buffalo_camp, token=await sign_up(client))
 
     assert d["createPlace"]["id"]
+
+
+async def test_a_name_differing_only_in_case_or_spaces_is_the_same_name(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    await create_place(client, token, name="Buffalo Camp")
+
+    body = await gql(
+        client,
+        'mutation { createPlace(data: {name: " buffalo   CAMP ", lat: -1.5, lng: 35.1, kind: CAMP_LODGE}) { id } }',
+        token=token,
+    )
+
+    assert body["errors"][0]["message"] == 'You\'ve already added a Place called "buffalo CAMP"'
+
+
+async def test_place_names_are_stored_without_stray_spaces(client: httpx.AsyncClient):
+    # Regression guard (mutation-verified): cleaning the name came with cycle 1.
+    d = await data(
+        client,
+        'mutation { createPlace(data: {name: "  Mara   Serena  Lodge ", lat: -1.5, lng: 35.1, kind: HOTEL}) { name } }',
+        token=await sign_up(client),
+    )
+
+    assert d["createPlace"]["name"] == "Mara Serena Lodge"
+
+
+async def test_a_place_needs_a_name_that_is_not_just_spaces(client: httpx.AsyncClient):
+    body = await gql(
+        client,
+        'mutation { createPlace(data: {name: "   ", lat: -1.5, lng: 35.1, kind: HOTEL}) { id } }',
+        token=await sign_up(client),
+    )
+
+    assert body["errors"][0]["message"] == "A Place needs a name"
