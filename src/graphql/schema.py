@@ -228,6 +228,14 @@ class GQLToken:
 # INPUT TYPES
 # ---------------------------------------------------------------------------
 @strawberry.input
+class AspectMinimumInput:
+    """Only Places whose ``aspect`` average is at least ``min`` (Unrated Aspects never match)."""
+
+    aspect: GQLAspect  # type: ignore[valid-type]
+    min: float
+
+
+@strawberry.input
 class SignUpInput:
     """Registration payload."""
 
@@ -442,10 +450,14 @@ class Query:
         radius_km: float = 10.0,
         min_safety_score: float | None = None,
         tourism_type: GQLTourismType | None = None,  # type: ignore[valid-type]
+        aspect_minimums: list[AspectMinimumInput] | None = None,
+        kinds: list[GQLPlaceKind] | None = None,  # type: ignore[valid-type]  # omitted or empty: any kind
+        # Any depth below that Place, not the Place itself; radius_km still applies, so widen it for big Places.
+        inside_place_id: uuid.UUID | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> list[GQLPlace]:
-        """Return places within radius_km ordered by distance."""
+        """Return places within radius_km ordered by distance, matching every filter given."""
         user = info.context.get("current_user")
         service = PlaceService(PlaceRepository(info.context["db"]))
         items = await service.get_nearby(
@@ -454,6 +466,9 @@ class Query:
             radius_km=radius_km,
             min_safety_score=min_safety_score,
             tourism_type=tourism_type.value if tourism_type else None,
+            aspect_minimums=[(Aspect(m.aspect), m.min) for m in aspect_minimums or []],
+            kinds=[PlaceKind(k) for k in kinds or []],
+            inside_place_id=inside_place_id,
             limit=limit,
             offset=offset,
             current_user_id=user["user_id"] if user else None,
@@ -498,6 +513,20 @@ class Query:
         user = _require_user(info)
         service = PlaceService(PlaceRepository(info.context["db"]))
         places = await service.get_my_places(user["user_id"])
+        return [_gql_place(p) for p in places]
+
+    @strawberry.field
+    async def possible_duplicates(
+        self,
+        info: Info,
+        name: str,
+        lat: float,
+        lng: float,
+        parent_place_id: uuid.UUID | None = None,
+    ) -> list[GQLPlace]:
+        """Places that may be the one about to be added: similarly named, and nearby or under the same parent."""
+        service = PlaceService(PlaceRepository(info.context["db"]))
+        places = await service.possible_duplicates(name, lat, lng, parent_place_id)
         return [_gql_place(p) for p in places]
 
     @strawberry.field

@@ -38,6 +38,7 @@ async def db_schema():
     try:
         async with engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))  # name similarity
             await conn.run_sync(Base.metadata.create_all)
     except Exception as exc:  # noqa: BLE001 -- any connection/setup failure → skip
         pytest.skip(f"test database not available: {exc}")

@@ -17,9 +17,11 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -101,4 +103,8 @@ class Place(Base):
         cascade="all, delete-orphan",
     )
 
-    __table_args__ = (UniqueConstraint("name", "created_by_id", name="uq_place_name_creator"),)
+    __table_args__ = (
+        UniqueConstraint("name", "created_by_id", name="uq_place_name_creator"),
+        # Searches measure in metres on geography; the geometry index can't serve those.
+        Index("idx_places_location_geography", text("(location::geography)"), postgresql_using="gist"),
+    )

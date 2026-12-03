@@ -1,12 +1,14 @@
 """Place service – business logic for creating and querying places."""
 
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from typing import cast
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
+from src.models.enums import Aspect, PlaceKind
 from src.models.places import Place
 from src.repositories.place_repository import PlaceNameTakenError, PlaceRepository
 from src.schemas.places import (
@@ -63,11 +65,14 @@ class PlaceService:
         radius_km: float = 10.0,
         min_safety_score: float | None = None,
         tourism_type: str | None = None,
+        aspect_minimums: Sequence[tuple[Aspect, float]] = (),
+        kinds: Sequence[PlaceKind] = (),
+        inside_place_id: uuid.UUID | None = None,
         limit: int = 20,
         offset: int = 0,
         current_user_id: uuid.UUID | None = None,
     ) -> list[PlaceListItem]:
-        """Return places within radius_km filtered by safety and tourism type."""
+        """Return places within radius_km matching every filter given."""
         from src.models.enums import TourismType  # local import avoids top-level dep
 
         tourism_enum = TourismType(tourism_type) if tourism_type else None
@@ -77,10 +82,24 @@ class PlaceService:
             radius_km=radius_km,
             min_safety_score=min_safety_score,
             tourism_type=tourism_enum,
+            aspect_minimums=aspect_minimums,
+            kinds=kinds,
+            inside_place_id=inside_place_id,
             limit=limit,
             offset=offset,
         )
         return [self._to_list_item(row["place"], distance_km=row["distance_km"]) for row in rows]
+
+    async def possible_duplicates(
+        self,
+        name: str,
+        lat: float,
+        lng: float,
+        parent_place_id: uuid.UUID | None,
+    ) -> list[PlaceListItem]:
+        """Existing Places that may be the one about to be added (see GLOSSARY.md: Possible Duplicate)."""
+        places = await self._places.possible_duplicates(name, lat, lng, parent_place_id)
+        return [self._to_list_item(p) for p in places]
 
     async def set_parent_place(
         self,

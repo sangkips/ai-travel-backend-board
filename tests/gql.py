@@ -36,14 +36,16 @@ async def create_place(
     token: str,
     kind: str = "ATTRACTION",
     parent_place_id: str | None = None,
+    name: str | None = None,
+    lat: float = -1.5,
+    lng: float = 35.1,
 ) -> str:
-    """Add a uniquely-named place and return its id."""
-    tag = uuid.uuid4().hex[:10]
+    """Add a place (uniquely named unless ``name`` is given) and return its id."""
+    name = name or f"Place {uuid.uuid4().hex[:10]}"
     parent = f', parentPlaceId: "{parent_place_id}"' if parent_place_id else ""
     d = await data(
         client,
-        f'mutation {{ createPlace(data: {{name: "Place {tag}", lat: -1.5, lng: 35.1,'
-        f" kind: {kind}{parent}}}) {{ id }} }}",
+        f'mutation {{ createPlace(data: {{name: "{name}", lat: {lat}, lng: {lng}, kind: {kind}{parent}}}) {{ id }} }}',
         token=token,
     )
     return d["createPlace"]["id"]
