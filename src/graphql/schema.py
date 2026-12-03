@@ -20,11 +20,23 @@ from strawberry.types import Info
 from graphql import GraphQLError
 from src.events import place_security_channel, review_added_channel, subscribe
 from src.graphql.context import user_from_context
-from src.models.enums import Aspect, ModerationStatus, PlaceKind, SafetyLabel, TourismType, UserRole
+from src.models.enums import (
+    Aspect,
+    ModerationStatus,
+    ModeratorDecision,
+    NotificationKind,
+    PlaceKind,
+    ReportReason,
+    SafetyLabel,
+    TourismType,
+    UserRole,
+)
+from src.repositories.events_repository import EventsRepository
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.place_repository import PlaceRepository
+from src.repositories.report_repository import ReportRepository
 from src.repositories.review_repository import ReviewRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.vote_repository import VoteRepository
@@ -36,9 +48,12 @@ from src.schemas.reviews import CreateReviewInput as CreateReviewSchema
 from src.schemas.reviews import ReviewOut
 from src.schemas.reviews import VoteInput as VoteSchema
 from src.services.auth_service import AuthService
+from src.services.moderation_service import ModerationService
+from src.services.moderator_service import ModeratorService
 from src.services.notification_service import NotificationService
 from src.services.photo_service import PhotoService
 from src.services.place_service import PlaceService
+from src.services.report_service import ReportService
 from src.services.review_service import ReviewService
 from src.services.vote_service import VoteService
 
@@ -51,9 +66,13 @@ GQLPlaceKind = strawberry.enum(PlaceKind)
 GQLAspect = strawberry.enum(Aspect)
 GQLModerationStatus = strawberry.enum(ModerationStatus)
 GQLSafetyLabel = strawberry.enum(SafetyLabel)
+GQLReportReason = strawberry.enum(ReportReason)
+GQLModeratorDecision = strawberry.enum(ModeratorDecision)
+GQLNotificationKind = strawberry.enum(NotificationKind)
 
 # The most Photos one gallery field returns.
 MAX_GALLERY_PAGE = 50
+MAX_QUEUE_PAGE = 50
 
 
 # ---------------------------------------------------------------------------
@@ -68,6 +87,7 @@ class GQLUser:
     role: GQLUserRole  # type: ignore[valid-type]
     reputation_score: float
     is_verified: bool
+    is_moderator: bool
     created_at: datetime
 
 
@@ -205,15 +225,43 @@ class GQLReview:
 
 @strawberry.type
 class GQLNotification:
-    """In-app alert sent to a place creator when their place is reviewed."""
+    """In-app alert: a Review of your Place was published, or your Review was Rejected (``reason`` says why)."""
 
     id: strawberry.ID
+    kind: GQLNotificationKind  # type: ignore[valid-type]
+    reason: str | None
     place_id: strawberry.ID
     place_name: str | None
     review_id: strawberry.ID
+    photo_id: strawberry.ID | None
     reviewer_role: GQLUserRole | None  # type: ignore[valid-type]
     is_read: bool
     created_at: datetime
+
+
+@strawberry.type
+class GQLQueuedReview:
+    """A Review waiting for a Moderator, with the reasons users gave when Reporting it (not who)."""
+
+    review: GQLReview
+    report_reasons: list[GQLReportReason]  # type: ignore[valid-type]
+
+
+@strawberry.type
+class GQLQueuedPhoto:
+    """A Photo waiting for a Moderator: Report reasons (not who), and a private link valid for 15 minutes."""
+
+    photo: GQLPhoto
+    report_reasons: list[GQLReportReason]  # type: ignore[valid-type]
+    view_url: str
+
+
+@strawberry.type
+class GQLModeratorQueue:
+    """Everything that Needs Review, oldest first."""
+
+    reviews: list[GQLQueuedReview]
+    photos: list[GQLQueuedPhoto]
 
 
 @strawberry.type
@@ -322,6 +370,7 @@ def _gql_user(u) -> GQLUser:
         role=u.role,
         reputation_score=u.reputation_score,
         is_verified=u.is_verified,
+        is_moderator=u.is_moderator,
         created_at=u.created_at,
     )
 
@@ -393,6 +442,38 @@ def _gql_photo(p) -> GQLPhoto:
     )
 
 
+def _moderation_service(info: Info) -> ModerationService:
+    db = info.context["db"]
+    return ModerationService(
+        ReviewRepository(db), PlaceRepository(db), NotificationRepository(db), EventsRepository(info.context["valkey"])
+    )
+
+
+def _report_service(info: Info) -> ReportService:
+    db = info.context["db"]
+    return ReportService(
+        ReportRepository(db),
+        ReviewRepository(db),
+        _moderation_service(info),
+        PhotoRepository(db),
+        PhotoStorageRepository(),
+    )
+
+
+def _moderator_service(info: Info) -> ModeratorService:
+    db = info.context["db"]
+    moderation = _moderation_service(info)
+    return ModeratorService(
+        UserRepository(db),
+        ReviewRepository(db),
+        ReportRepository(db),
+        moderation,
+        PhotoRepository(db),
+        PhotoStorageRepository(),
+        NotificationRepository(db),
+    )
+
+
 def _photo_service(info: Info) -> PhotoService:
     db = info.context["db"]
     return PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository())
@@ -401,9 +482,12 @@ def _photo_service(info: Info) -> PhotoService:
 def _gql_notification(n) -> GQLNotification:
     return GQLNotification(
         id=strawberry.ID(str(n.id)),
+        kind=n.kind,
+        reason=n.reason,
         place_id=strawberry.ID(str(n.place_id)),
         place_name=n.place_name,
         review_id=strawberry.ID(str(n.review_id)),
+        photo_id=strawberry.ID(str(n.photo_id)) if n.photo_id else None,
         reviewer_role=n.reviewer_role,
         is_read=n.is_read,
         created_at=n.created_at,
@@ -528,6 +612,28 @@ class Query:
         service = PlaceService(PlaceRepository(info.context["db"]))
         places = await service.possible_duplicates(name, lat, lng, parent_place_id)
         return [_gql_place(p) for p in places]
+
+    @strawberry.field
+    async def moderator_queue(self, info: Info, limit: int = 50, offset: int = 0) -> GQLModeratorQueue:
+        """Content that Needs Review, oldest first (Moderators only)."""
+        user = _require_user(info)
+        if not 1 <= limit <= MAX_QUEUE_PAGE:
+            raise GraphQLError(f"limit must be between 1 and {MAX_QUEUE_PAGE}")
+        if offset < 0:
+            raise GraphQLError("offset can't be negative")
+        try:
+            queued = await _moderator_service(info).queue(user["user_id"], limit=limit, offset=offset)
+        except PermissionError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return GQLModeratorQueue(
+            reviews=[
+                GQLQueuedReview(review=_gql_review(q.review), report_reasons=q.report_reasons) for q in queued.reviews
+            ],
+            photos=[
+                GQLQueuedPhoto(photo=_gql_photo(q.photo), report_reasons=q.report_reasons, view_url=q.view_url)
+                for q in queued.photos
+            ],
+        )
 
     @strawberry.field
     async def notifications(
@@ -686,6 +792,72 @@ class Mutation:
         except ValueError as exc:
             raise GraphQLError(str(exc)) from exc
         return _gql_photo(photo)
+
+    @strawberry.mutation
+    async def report_review(
+        self,
+        info: Info,
+        review_id: uuid.UUID,
+        reason: GQLReportReason,  # type: ignore[valid-type]
+    ) -> bool:
+        """Report a Review as inappropriate; enough Reports hide it until a Moderator decides."""
+        user = _require_user(info)
+        try:
+            await _report_service(info).report_review(review_id, user["user_id"], ReportReason(reason))
+        except ValueError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return True
+
+    @strawberry.mutation
+    async def report_photo(
+        self,
+        info: Info,
+        photo_id: uuid.UUID,
+        reason: GQLReportReason,  # type: ignore[valid-type]
+    ) -> bool:
+        """Report a Photo as inappropriate; enough Reports hide it until a Moderator decides."""
+        user = _require_user(info)
+        try:
+            await _report_service(info).report_photo(photo_id, user["user_id"], ReportReason(reason))
+        except ValueError as exc:
+            raise GraphQLError(str(exc)) from exc
+        return True
+
+    @strawberry.mutation
+    async def moderate_review(
+        self,
+        info: Info,
+        review_id: uuid.UUID,
+        decision: GQLModeratorDecision,  # type: ignore[valid-type]
+        reason: str | None = None,
+    ) -> GQLReview:
+        """Publish (or restore) a Review that Needs Review, or Reject it with a reason (Moderators only)."""
+        user = _require_user(info)
+        try:
+            decided = await _moderator_service(info).decide_review(
+                user["user_id"], review_id, ModeratorDecision(decision), reason
+            )
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(str(exc)) from exc
+        return _gql_review(decided)
+
+    @strawberry.mutation
+    async def moderate_photo(
+        self,
+        info: Info,
+        photo_id: uuid.UUID,
+        decision: GQLModeratorDecision,  # type: ignore[valid-type]
+        reason: str | None = None,
+    ) -> GQLPhoto:
+        """Publish (or restore) a Photo that Needs Review, or Reject it with a reason (Moderators only)."""
+        user = _require_user(info)
+        try:
+            decided = await _moderator_service(info).decide_photo(
+                user["user_id"], photo_id, ModeratorDecision(decision), reason
+            )
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(str(exc)) from exc
+        return _gql_photo(decided)
 
     @strawberry.mutation
     async def mark_notification_read(self, info: Info, notification_id: uuid.UUID) -> bool:

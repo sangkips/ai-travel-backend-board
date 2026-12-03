@@ -65,7 +65,11 @@ async def process_photo(photo_id: str, now: str | None = None) -> None:
     """Clean an uploaded Photo, run its Automated Check, and publish it if Approved (``now`` is for tests)."""
     async with AsyncSessionLocal() as db:
         service = PhotoService(
-            PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository(), src.moderation.get_checker()
+            PhotoRepository(db),
+            ReviewRepository(db),
+            PhotoStorageRepository(),
+            src.moderation.get_checker(),
+            NotificationRepository(db),
         )
         await service.process(uuid.UUID(photo_id), _now(now))
 

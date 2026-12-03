@@ -31,6 +31,11 @@ class UserRepository:
         result = await self.db.execute(select(User).where(User.email == email))
         return result.scalar_one_or_none()
 
+    async def set_moderator(self, user: User, is_moderator: bool) -> None:
+        """Grant or withdraw the Moderator permission."""
+        user.is_moderator = is_moderator
+        await self.db.commit()
+
     async def update_reputation(self, user_id: uuid.UUID, delta: float) -> None:
         """Atomically adjust a user's reputation score by delta (+/-)."""
         user = await self.get_by_id(user_id)

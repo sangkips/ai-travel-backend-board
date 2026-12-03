@@ -10,7 +10,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, NotificationKind
 from src.models.notifications import Notification
 from src.models.reviews import Review
 from src.moderation.checker import CheckUnavailableError, ContentChecker
@@ -84,6 +84,8 @@ class ModerationService:
         verdict = await self._checker.check(review.text)
         if verdict.outcome is ModerationStatus.APPROVED:
             await self.approve(review)
+        elif verdict.outcome is ModerationStatus.REJECTED:
+            await self.reject(review, verdict.reason)
         else:
             await self._reviews.set_moderation(review, verdict.outcome, verdict.reason)
 
@@ -107,16 +109,48 @@ class ModerationService:
             return
         old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count)
         discoverer_id = place.created_by_id
+        first_time = review.first_approved_at is None  # a restored Review was announced already
 
+        if first_time:
+            review.first_approved_at = datetime.utcnow()
         await self._reviews.set_moderation(review, ModerationStatus.APPROVED, None, commit=False)
         await self._places.refresh_aggregates([place.id], commit=False)
-        if discoverer_id and discoverer_id != review.author_id:
+        if first_time and discoverer_id and discoverer_id != review.author_id:
             await self._notifications.create(
                 Notification(user_id=discoverer_id, place_id=place.id, review_id=review.id), commit=False
             )
         await self._reviews.commit()
 
-        await self._publish_events(review, discoverer_id, old_label)
+        await self._publish_events(review, discoverer_id if first_time else None, old_label)
+
+    async def hide(self, review: Review, reason: str) -> None:
+        """Take a published Review down until a Moderator decides: it Needs Review and stops counting.
+
+        The caller holds the Review's row lock; this commits and then alerts the Place's watchers if its
+        Safety Label changed.
+        """
+        place = await self._places.get_by_id(review.place_id)
+        old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count) if place else None
+        await self._reviews.set_moderation(review, ModerationStatus.NEEDS_REVIEW, reason, commit=False)
+        await self._places.refresh_aggregates([review.place_id], commit=False)
+        await self._reviews.commit()
+        await self._publish_events(review, None, old_label)
+
+    async def reject(self, review: Review, reason: str | None) -> None:
+        """Hide a Review for good and tell its author why (status and notification in one transaction)."""
+        await self._reviews.set_moderation(review, ModerationStatus.REJECTED, reason, commit=False)
+        if review.author_id is not None:
+            await self._notifications.create(
+                Notification(
+                    user_id=review.author_id,
+                    place_id=review.place_id,
+                    review_id=review.id,
+                    kind=NotificationKind.REVIEW_REJECTED,
+                    reason=reason,
+                ),
+                commit=False,
+            )
+        await self._reviews.commit()
 
     async def _publish_events(self, review: Review, discoverer_id: uuid.UUID | None, old_label) -> None:
         """Emit live events for GraphQL subscriptions (best-effort; see EventsRepository)."""

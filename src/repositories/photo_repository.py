@@ -49,12 +49,52 @@ class PhotoRepository:
         await self.db.refresh(photo)
         return photo
 
-    async def set_moderation(self, photo: Photo, status: ModerationStatus, reason: str | None) -> None:
+    async def set_moderation(
+        self, photo: Photo, status: ModerationStatus, reason: str | None, commit: bool = True
+    ) -> None:
         """Record a Photo's Moderation Status and the reason shown to its author."""
         photo.moderation_status = status
         photo.moderation_reason = reason
         photo.next_check_at = None
         photo.checking_until = None
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
+
+    async def get_visible_for_update(self, photo_id: uuid.UUID) -> Photo | None:
+        """A Photo anyone may see (it and its Review Approved), locked until the transaction ends; else None."""
+        stmt = (
+            select(Photo)
+            .join(Review, Review.id == Photo.review_id)
+            .where(
+                Photo.id == photo_id,
+                Photo.moderation_status == ModerationStatus.APPROVED,
+                Review.moderation_status == ModerationStatus.APPROVED,
+            )
+            .with_for_update(of=Photo)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_for_update(self, photo_id: uuid.UUID) -> Photo | None:
+        """A Photo, locked until the transaction ends (so concurrent decisions take turns)."""
+        stmt = select(Photo).where(Photo.id == photo_id).with_for_update().execution_options(populate_existing=True)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def needing_review(self, limit: int, offset: int) -> list[Photo]:
+        """Photos held for a Moderator, oldest first."""
+        stmt = (
+            select(Photo)
+            .where(Photo.moderation_status == ModerationStatus.NEEDS_REVIEW)
+            .order_by(Photo.created_at, Photo.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def commit(self) -> None:
+        """Commit the current transaction."""
         await self.db.commit()
 
     async def schedule_retry(self, photo: Photo, attempts: int, next_check_at: datetime) -> None:

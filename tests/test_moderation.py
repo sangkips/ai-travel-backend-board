@@ -225,3 +225,18 @@ async def test_a_stalled_queue_does_not_hang_review_submission(
     created = await asyncio.wait_for(_review_with_text(client, author, place_id, "Stalled queue"), timeout=10)
 
     assert created["moderationStatus"] == "PENDING"  # the sweeper will queue it later
+
+
+async def test_the_author_is_notified_when_the_automated_check_rejects_their_review(
+    client: httpx.AsyncClient, checker: ScriptedChecker
+):
+    checker.reject("Contains a phone number")
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+
+    rejected = await _review_with_text(client, author, place_id, "Call 0712 345 678")
+
+    d = await data(client, "{ notifications { kind reviewId reason } }", token=author)
+    assert d["notifications"] == [
+        {"kind": "REVIEW_REJECTED", "reviewId": rejected["id"], "reason": "Contains a phone number"}
+    ]

@@ -67,3 +67,28 @@ class SafetyLabel(enum.StrEnum):
     CAUTION = "CAUTION"  # avg >= 2.5
     AVOID = "AVOID"  # avg <  2.5
     UNRATED = "UNRATED"  # fewer than MIN_ASPECT_RATINGS ratings
+
+
+class ReportReason(enum.StrEnum):
+    """Why a user Reported a Review or Photo (see GLOSSARY.md: Report)."""
+
+    SPAM = "SPAM"
+    ABUSIVE = "ABUSIVE"
+    EXPLICIT = "EXPLICIT"
+    PERSONAL_INFO = "PERSONAL_INFO"
+    OTHER = "OTHER"
+
+
+class ModeratorDecision(enum.StrEnum):
+    """A Moderator's decision on content that Needs Review: publish (or restore) it, or remove it."""
+
+    APPROVE = "APPROVE"
+    REJECT = "REJECT"
+
+
+class NotificationKind(enum.StrEnum):
+    """What a notification is about."""
+
+    REVIEW_ON_YOUR_PLACE = "REVIEW_ON_YOUR_PLACE"  # to a Discoverer: a Review of their Place was published
+    REVIEW_REJECTED = "REVIEW_REJECTED"  # to an author, with the reason
+    PHOTO_REJECTED = "PHOTO_REJECTED"  # to a Photo's author, with the reason

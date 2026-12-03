@@ -87,9 +87,13 @@ The AI screening every new Review and Photo goes through before it can be Approv
 _Avoid_: Filter, scan, AI review
 
 **Report**:
-A user's flag that a Review or Photo is inappropriate.
+A user's flag, with a reason (spam, abusive, explicit, personal info, other), that a public Review or Photo is inappropriate. Authors can't report their own, and each user reports an item once. Three open Reports from different users hide it (it Needs Review) until a Moderator decides; a decision settles them, so hiding it again takes three new ones.
 _Avoid_: Flag, complaint
 
+**Moderator Queue**:
+Everything that Needs Review, oldest first: content hidden by Reports, and content the Automated Check couldn't decide or gave up on. Only Moderators see it.
+_Avoid_: Inbox, review queue
+
 **Moderator**:
-A user with permission to restore or remove reported content. A permission, not a Reviewer Role.
+A user with permission to decide what Needs Review: approve (or restore) it, or reject it with a reason its author is told. A permission, not a Reviewer Role, granted only by an operator command.
 _Avoid_: Admin

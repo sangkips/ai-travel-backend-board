@@ -40,9 +40,12 @@ class NotificationService:
     def _to_out(notif) -> NotificationOut:
         return NotificationOut(
             id=notif.id,
+            kind=notif.kind,
+            reason=notif.reason,
             place_id=notif.place_id,
             place_name=notif.place.name if notif.place else None,
             review_id=notif.review_id,
+            photo_id=notif.photo_id,
             reviewer_role=(notif.review.role_at_time if notif.review else None),
             is_read=notif.is_read,
             created_at=notif.created_at,
