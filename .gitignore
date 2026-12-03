@@ -211,4 +211,6 @@ create_gh_issues.sh
 .env.*
 !.env.example
 .gitignore
+# Retired: the old local init-db.sh/ folder (replaced by api/docker/postgres-init/). Still ignored so a
+# leftover copy isn't committed by accident; delete it.
 init-db.sh

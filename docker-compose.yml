@@ -7,15 +7,16 @@ services:
       - 5433:5432
     volumes:
       - travel_pgdb:/var/lib/postgresql/data
-      # Creates the staging and prod databases on a fresh volume; the script is kept out of git (.gitignore).
-      - ./init-db.sh/01_create_databases.sh:/docker-entrypoint-initdb.d/01_create_databases.sh
+      # On a fresh volume, creates the staging and prod databases (with PostGIS) next to the default one.
+      - ./api/docker/postgres-init/20_create_databases.sh:/docker-entrypoint-initdb.d/20_create_databases.sh:ro
     environment:
       # From the env file the Makefile passes with --env-file (api/.env.<env>); "travel" only if it has none.
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-travel}
       - POSTGRES_USER=${POSTGRES_USER:-travel}
       - POSTGRES_MULTIPLE_DATABASES=travel,travel_staging,travel_prod
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-travel}"]
+      # Over TCP, like the app: during first-time init only the Unix socket is up, so this waits for the init scripts.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-travel}"]
       interval: 5s
       timeout: 5s
       retries: 10
