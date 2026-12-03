@@ -12,6 +12,7 @@ from typing import Any
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_DWithin
 from sqlalchemy import Select, and_, cast, func, or_, select, true, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.aspects import ASPECT_COLUMNS
@@ -29,6 +30,10 @@ MAX_POSSIBLE_DUPLICATES = 10
 RATING_WINDOW = timedelta(days=365)
 
 
+class PlaceNameTakenError(Exception):
+    """The user already added a Place with this name (``uq_place_name_creator``)."""
+
+
 class PlaceRepository:
     """Data-access layer for Place records."""
 
@@ -36,9 +41,19 @@ class PlaceRepository:
         self.db = db
 
     async def create(self, place: Place) -> Place:
-        """Persist a new place and return it with DB-generated fields."""
+        """Persist a new place and return it with DB-generated fields.
+
+        Raises PlaceNameTakenError if its Discoverer already added a Place with this name.
+        """
         self.db.add(place)
-        await self.db.commit()
+        try:
+            await self.db.commit()
+        except IntegrityError as exc:
+            await self.db.rollback()
+            # asyncpg's error (the cause of SQLAlchemy's) names the constraint, whatever the message language.
+            if getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None) == "uq_place_name_creator":
+                raise PlaceNameTakenError(place.name) from None
+            raise
         await self.db.refresh(place)
         return place
 
