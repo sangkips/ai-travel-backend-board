@@ -19,7 +19,8 @@
 # passed to compose twice: --env-file for ${...} values in docker-compose.yml (e.g. POSTGRES_PASSWORD),
 # ENV_FILE for the app containers.
 env ?= dev
-COMPOSE = ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose --env-file api/.env.$(env)
+# (--env-file only if the file exists, so ps/logs/down/exec still work without it.)
+COMPOSE = ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
 
 dev:
 	$(MAKE) up env=dev

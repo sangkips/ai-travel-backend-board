@@ -11,7 +11,7 @@ alembic
 geoalchemy2
 shapely
 bcrypt
-python-jose[cryptography]
+PyJWT>=2.10,<3  # HS256 access tokens (replaced python-jose: unmaintained, open advisories)
 
 # Test & tooling (used by CI)
 pytest

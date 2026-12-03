@@ -12,7 +12,7 @@ import uuid
 
 import redis.asyncio as redis
 from fastapi import Depends
-from jose import JWTError
+from jwt import PyJWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
@@ -29,7 +29,7 @@ def _user_from_token(token: str) -> dict | None:
     try:
         payload = decode_token(token)
         return {"user_id": uuid.UUID(payload["sub"]), "role": payload["role"]}
-    except (JWTError, KeyError, ValueError):
+    except (PyJWTError, KeyError, ValueError):
         return None
 
 

@@ -56,6 +56,10 @@ jobs:
           # Scheduled runs start on the default branch (main); the weekly rescan checks develop instead.
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
+      - name: Note the commit being scanned
+        id: scanned
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -132,6 +136,9 @@ jobs:
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
+          # File results against the code scanned (develop on the weekly run, not main).
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/develop' || github.ref }}
+          sha: ${{ steps.scanned.outputs.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -177,6 +184,9 @@ jobs:
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
+          # File results against the code scanned (develop on the weekly run, not main).
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/develop' || github.ref }}
+          sha: ${{ steps.scanned.outputs.sha }}
 
       # A `docker/build-push-action` with `push: true` (gated on a registry
       # login + this job succeeding) would go here — the scans above ensure
