@@ -33,9 +33,10 @@ Requires Docker and [`uv`](https://docs.astral.sh/uv/). From `api/`, copy [`.env
 Photos need object storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `PHOTO_INCOMING_BUCKET` (private), `PHOTO_PUBLIC_BUCKET`, and `PHOTO_PUBLIC_BASE_URL` (where the public bucket is served). In production these point at Cloudflare R2 (`https://<account-id>.r2.cloudflarestorage.com`, with the public bucket on a custom domain). Locally, `make dev` runs an S3-compatible stand-in on port 8333 with the credentials in `docker/seaweedfs-s3.json`; run `make dev-buckets` once, and use an endpoint your phone or browser can reach, since upload URLs are signed for it (e.g. `http://<your-LAN-IP>:8333`, public base `http://<your-LAN-IP>:8333/safetrail-photos`).
 
 ```sh
+# from the repo root (the root Makefile covers every app)
 make dev          # postgres, valkey, s3, api, worker, scheduler via the root docker-compose.yml (migrations run on start)
-make sync         # local virtualenv from requirements.txt
-make run          # api on the host with reload
+make api-sync     # local virtualenv from requirements.txt (in api/.venv)
+make api-run      # api on the host with reload
 ```
 
 Other environments: `make staging`, `make prod`; before deploying, read [docs/deployment.md](../docs/deployment.md) (Postgres extensions such as `pg_trgm`, R2 buckets, moderation keys). Migrations: `make migrate-create msg="…"`, `make migrate-up`, `make migrate-down`, or the `-env env=staging` variants.
@@ -43,6 +44,6 @@ Other environments: `make staging`, `make prod`; before deploying, read [docs/de
 ## Checks
 
 ```sh
-make check-all    # ruff lint + format check + pyright
-make test         # needs PostGIS + Valkey; see CLAUDE.md for throwaway test containers
+make api-check-all  # ruff lint + format check + pyright
+make api-test       # needs PostGIS + Valkey; see CLAUDE.md for throwaway test containers
 ```

@@ -1,5 +1,5 @@
 # Everything the clients (web/, android/) need locally: the API (api/) and its Postgres, Valkey and S3.
-# Run from the repo root, or from api/ through its Makefile (`make dev`). Env files live in api/.
+# Run through the root Makefile (`make dev`) from the repo root. Env files live in api/.
 services:
   postgres:
     image: postgis/postgis:17-3.5-alpine
@@ -7,9 +7,13 @@ services:
       - 5433:5432
     volumes:
       - travel_pgdb:/var/lib/postgresql/data
+      # Creates the staging and prod databases on a fresh volume; the script is kept out of git (.gitignore).
+      - ./init-db.sh/01_create_databases.sh:/docker-entrypoint-initdb.d/01_create_databases.sh
     environment:
+      # From the env file the Makefile passes with --env-file (api/.env.<env>); "travel" only if it has none.
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-travel}
       - POSTGRES_USER=${POSTGRES_USER:-travel}
+      - POSTGRES_MULTIPLE_DATABASES=travel,travel_staging,travel_prod
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-travel}"]
       interval: 5s

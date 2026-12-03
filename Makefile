@@ -1,0 +1,137 @@
+# SafeTrail: every command for every app, run from the repo root.
+#
+#   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod)
+#   Every app    test, lint, format, format-check, check-all, sync        (each app's own version)
+#   Per app      api-*  (later web-*, android-*)
+#   API ops      dev-buckets, moderator, migrate-*                       (inside the running containers)
+#
+# Env files live in api/ (api/.env.dev, api/.env.staging, api/.env.prod).
+
+.PHONY: dev staging prod up down ps logs build rebuild \
+	test lint format format-check check-all sync \
+	api-run api-test api-lint api-format api-format-check api-check-all api-sync api-install \
+	dev-buckets moderator \
+	migrate-create migrate-up migrate-down migrate-history migrate-current migrate-heads migrate-stamp migrate-reset \
+	migrate-create-env migrate-up-env migrate-down-env migrate-history-env
+
+# ── Whole stack (API, worker, scheduler, Postgres, Valkey, S3 stand-in) ─────
+# Which environment the stack runs as: make up env=staging. Its settings come from api/.env.<env>,
+# passed to compose twice: --env-file for ${...} values in docker-compose.yml (e.g. POSTGRES_PASSWORD),
+# ENV_FILE for the app containers.
+env ?= dev
+COMPOSE = ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose --env-file api/.env.$(env)
+
+dev:
+	$(MAKE) up env=dev
+
+staging:
+	$(MAKE) up env=staging
+
+prod:
+	$(MAKE) up env=prod
+
+up:
+	$(COMPOSE) up -d
+
+down:
+	$(COMPOSE) down
+
+ps:
+	$(COMPOSE) ps
+
+logs:
+	$(COMPOSE) logs fastapi --tail=15
+
+build:
+	$(COMPOSE) up --build -d
+
+# Wipes the database and other volumes: dev only.
+rebuild:
+	@if [ "$(env)" != "dev" ]; then echo "rebuild deletes the database volumes; it only runs with env=dev"; exit 1; fi
+	$(COMPOSE) down -v
+	$(COMPOSE) pull
+	$(COMPOSE) up --build -d
+
+# ── Every app (add web-* / android-* prerequisites as those apps arrive) ────
+test: api-test
+
+lint: api-lint
+
+format: api-format
+
+format-check: api-format-check
+
+check-all: api-check-all
+
+sync: api-sync
+
+# ── API (api/) ──────────────────────────────────────────────────────────────
+api-run:
+	cd api && uv run fastapi dev src/main.py
+
+api-test:
+	cd api && uv run pytest
+
+api-lint:
+	cd api && uv run ruff check .
+
+api-format:
+	cd api && uv run ruff format .
+
+api-format-check:
+	cd api && uv run ruff format --check .
+
+api-check-all:
+	cd api && uv run ruff check . && uv run ruff format --check . && uv run pyright
+
+api-sync:
+	cd api && uv venv --clear && uv pip install -r requirements.txt
+
+api-install:
+	cd api && uv pip install -r requirements.txt
+
+# Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
+dev-buckets:
+	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | $(COMPOSE) exec -T s3 weed shell; done
+
+# Grant the Moderator permission (there is no API for it): make moderator email=someone@example.com
+moderator:
+	$(COMPOSE) exec fastapi uv run python -m src.commands.moderators "$(email)"
+
+# Alembic migrations (run inside the fastapi container)
+migrate-create:
+	$(COMPOSE) exec fastapi uv run alembic revision --autogenerate -m "$(msg)"
+
+migrate-up:
+	$(COMPOSE) exec fastapi uv run alembic upgrade head
+
+migrate-down:
+	$(COMPOSE) exec fastapi uv run alembic downgrade -1
+
+migrate-history:
+	$(COMPOSE) exec fastapi uv run alembic history
+
+migrate-current:
+	$(COMPOSE) exec fastapi uv run alembic current
+
+migrate-heads:
+	$(COMPOSE) exec fastapi uv run alembic heads
+
+migrate-stamp:
+	$(COMPOSE) exec fastapi uv run alembic stamp $(rev)
+
+migrate-reset:
+	$(COMPOSE) exec fastapi uv run alembic stamp base
+
+# Environment-specific migrations: make migrate-up-env env=staging
+migrate-create-env:
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic revision --autogenerate -m "$(msg)"
+
+migrate-up-env:
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic upgrade head
+
+migrate-down-env:
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic downgrade -1
+
+migrate-history-env:
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic history

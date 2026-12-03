@@ -21,13 +21,14 @@ Shared by all three:
 
 ```sh
 cp api/.env.example api/.env.dev   # fill it in; env files live in api/
-cd api
 make dev           # everything in docker-compose.yml; migrations run on start
 make dev-buckets   # once: create the Photo buckets in the local S3 stand-in
 ```
 
 GraphQL (the API the clients use) is then at `http://localhost:8000/graphql`, with GraphiQL in the browser. See [`api/README.md`](api/README.md) for tests, checks and migrations.
 
+Every `make` target runs from the repo root (the one [`Makefile`](Makefile) covers all apps): whole-stack targets (`dev`, `down`, `logs`…), every-app targets (`test`, `check-all`, `sync`…), and per-app ones (`api-run`, `api-test`…; later `web-*`, `android-*`).
+
 ## CI
 
-Each folder has its own workflow under `.github/workflows/`, run only when that folder changes: [`api.yml`](.github/workflows/api.yml) today; `web.yml` and `android.yml` arrive with their code.
+Each folder has its own workflow under `.github/workflows/`, run only when that folder changes: [`api.yml`](.github/workflows/api.yml) today; `web.yml` and `android.yml` arrive with their code. To save Actions minutes, workflows run once per change, on its PR into `develop` (not again on merge, nor for `main`), plus a weekly security rescan of `develop` and a manual run button.

@@ -1,6 +1,6 @@
 # CLAUDE.md — api/
 
-The backend of the SafeTrail monorepo; run every command below from `api/`. Shared files live at the repo root: `../GLOSSARY.md`, `../docs/adr/`, `../docs/deployment.md`, and `../docker-compose.yml` (which builds this folder).
+The backend of the SafeTrail monorepo. `make` targets run from the repo root; direct tool commands below (`uv run …`, `docker run … $PWD/docker/…`) run from `api/`. Shared files live at the repo root: `../GLOSSARY.md`, `../docs/adr/`, `../docs/deployment.md`, and `../docker-compose.yml` (which builds this folder).
 
 SafeTrail: a map of tourist Places where visitors post Reviews (ratings + Photos) with safety as the headline signal. FastAPI + Strawberry GraphQL, async SQLAlchemy on PostGIS, Valkey.
 
@@ -10,7 +10,7 @@ SafeTrail: a map of tourist Places where visitors post Reviews (ratings + Photos
 
 ## Commands
 
-The `Makefile` is canonical. There is no `pyproject.toml`: dependencies live in `requirements.txt`, installed with `make sync` (`uv venv --clear && uv pip install -r requirements.txt`, matching CI). Full CI-equivalent gate: `make check-all` then `make test`.
+The root `Makefile` (`../Makefile`) is canonical and runs from the repo root; the API's targets are prefixed `api-` and `cd` into `api/`. There is no `pyproject.toml`: dependencies live in `requirements.txt`, installed with `make api-sync` (`uv venv --clear && uv pip install -r requirements.txt`, matching CI). Full CI-equivalent gate: `make api-check-all` then `make api-test`. Running tools directly (`uv run pytest`, `alembic`) happens from `api/`.
 
 Tests need a real PostGIS + Valkey; without them the DB fixtures `skip`, so a "passing" run with skips proves nothing. Locally, run throwaway containers and point the env at them (same as CI):
 

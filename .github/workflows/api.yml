@@ -1,20 +1,22 @@
 name: API
 
+# Runs once per change: on its PR into develop. Pushes to develop or main don't re-run it (the PR
+# already tested that code), to save Actions minutes.
 on:
-  push:
-    branches:
-      - main
-      - develop
-    paths: ['api/**', 'docker-compose.yml', '.github/workflows/api.yml']
   pull_request:
     branches:
       - develop
     types: [opened, synchronize, reopened]
     paths: ['api/**', 'docker-compose.yml', '.github/workflows/api.yml']
   schedule:
-    # Weekly Monday 06:00 UTC – re-scan already-merged code for newly
-    # disclosed CVEs even when there is no PR/push activity.
+    # Weekly Monday 06:00 UTC – re-scan develop for newly disclosed CVEs even when nothing changes.
     - cron: '0 6 * * 1'
+  workflow_dispatch:  # run by hand from the Actions tab when needed
+
+# A new push to a PR cancels its run that is still going.
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
 
 # Required so Trivy results can be uploaded to the GitHub Security tab.
 permissions:
@@ -50,6 +52,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Scheduled runs start on the default branch (main); the weekly rescan checks develop instead.
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
       - name: Set up Python
         uses: actions/setup-python@v5

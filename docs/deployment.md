@@ -4,7 +4,9 @@ Things a staging or production deploy needs that `make dev` sets up for you. The
 
 ## Env files and commands live in `api/`
 
-Since the monorepo move, the backend is in `api/`: its env files are `api/.env.dev`, `api/.env.staging`, `api/.env.prod` (copy from `api/.env.example`), and `make` targets run from `api/`. On a machine set up before the move, move the existing files: `mv .env.dev .env.staging .env.prod api/` (whichever exist), then `cd api && make prod` (or `dev`, `staging`).
+Since the monorepo move, the backend is in `api/`: its env files are `api/.env.dev`, `api/.env.staging`, `api/.env.prod` (copy from `api/.env.example`), and `make` targets run from the repo root (one Makefile for every app). On a machine set up before the move, move the existing files: `mv .env.dev .env.staging .env.prod api/` (whichever exist), then `make prod` (or `dev`, `staging`) from the root. Other whole-stack targets take the same environment: `make build env=prod`, `make logs env=prod`, `make moderator email=... env=prod`; without `env=` they act on dev. `make rebuild` deletes the database volumes and refuses to run unless `env=dev`.
+
+On a fresh Postgres volume, the `init-db.sh/01_create_databases.sh` script (kept out of git, next to `docker-compose.yml`) creates the `travel_staging` and `travel_prod` databases; set a strong `POSTGRES_PASSWORD` in `api/.env.staging` / `api/.env.prod`, since compose now reads it from there.
 
 ## Postgres extensions
 
@@ -53,7 +55,7 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 There is no API for granting the Moderator permission. After the first deploy, make at least one:
 
 ```sh
-make moderator email=someone@example.com          # docker compose
+make moderator email=someone@example.com env=prod   # docker compose, from the repo root
 python -m src.commands.moderators someone@example.com   # anywhere the app's settings are loaded
 ```
 
