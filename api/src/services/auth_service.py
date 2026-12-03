@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
-from jose import jwt
+import jwt
 
 from src.models.enums import UserRole
 from src.models.users import User
@@ -40,7 +40,7 @@ def _create_access_token(user_id: str, role: UserRole) -> str:
 
 
 def decode_token(token: str) -> dict:
-    """Decode and validate a JWT. Raises jose.JWTError on invalid token."""
+    """Decode and validate a JWT. Raises jwt.PyJWTError on an invalid or expired token."""
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[_ALGORITHM])
 
 

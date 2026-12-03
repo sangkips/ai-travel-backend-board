@@ -2,14 +2,21 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-# Install uv
-RUN pip install uv
+# Pending Debian security fixes for the base image's packages.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
-# Copy dependency manifest
+# uv from its official image (pinned), so pip isn't needed even to build.
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
+
+# Runtime dependencies only (test/CI tools are in requirements-dev.txt), without uv's download cache.
 COPY requirements.txt ./
+RUN uv pip install --system --no-cache -r requirements.txt
 
-# Install dependencies into the system environment
-RUN uv pip install --system -r requirements.txt
+# Nothing at runtime uses pip; removing it (and ensurepip's bundled copy) drops the old libraries it vendors.
+RUN python -m pip uninstall -y pip \
+    && rm -rf "$(python -c 'import ensurepip, os; print(os.path.dirname(ensurepip.__file__))')"
 
 # Copy the application code
 COPY src ./src

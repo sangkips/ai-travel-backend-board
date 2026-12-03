@@ -10,7 +10,7 @@ import uuid
 import redis.asyncio as redis
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt import PyJWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
@@ -56,13 +56,13 @@ async def get_current_user(
 ) -> dict:
     """Decode the Bearer JWT and return ``{"user_id": UUID, "role": str}``.
 
-    Raises HTTP 401 on any token error so callers never see JWTError.
+    Raises HTTP 401 on any token error so callers never see PyJWTError.
     """
     try:
         payload = decode_token(credentials.credentials)
         user_id = uuid.UUID(payload["sub"])
         role: str = payload["role"]
-    except (JWTError, KeyError, ValueError):
+    except (PyJWTError, KeyError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

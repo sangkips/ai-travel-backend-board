@@ -2,6 +2,12 @@
 
 Things a staging or production deploy needs that `make dev` sets up for you. The api container runs `alembic upgrade head` on start, so most of these must be done **before** the first deploy that includes the migration named.
 
+## Env files and commands live in `api/`
+
+Since the monorepo move, the backend is in `api/`: its env files are `api/.env.dev`, `api/.env.staging`, `api/.env.prod` (copy from `api/.env.example`), and `make` targets run from the repo root (one Makefile for every app). On a machine set up before the move, move the existing files: `mv .env.dev .env.staging .env.prod api/` (whichever exist), then `make prod` (or `dev`, `staging`) from the root. Other whole-stack targets take the same environment: `make build env=prod`, `make logs env=prod`, `make moderator email=... env=prod`; without `env=` they act on dev. `make rebuild` deletes the database volumes and refuses to run unless `env=dev`.
+
+On a fresh Postgres volume, the `init-db.sh/01_create_databases.sh` script (kept out of git, next to `docker-compose.yml`) creates the `travel_staging` and `travel_prod` databases; `POSTGRES_PASSWORD` in `api/.env.<env>` sets the Postgres password only when that volume is first created (compose reads it from there); on an existing volume, change it with `ALTER USER travel PASSWORD '...'` and update `DATABASE_URL` to match.
+
 ## Postgres extensions
 
 The database needs two extensions. Migrations create them with `CREATE EXTENSION IF NOT EXISTS`, which only works if the migration user may create extensions.
@@ -33,7 +39,7 @@ and then deploy; the migration skips an index that already exists.
 
 ## Photo storage (Cloudflare R2)
 
-See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the settings in [`.env.example`](../.env.example).
+See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the settings in [`api/.env.example`](../api/.env.example).
 
 - Two buckets: a private incoming bucket and a public bucket on a custom domain (`PHOTO_PUBLIC_BASE_URL`).
 - All six storage settings are required; the app won't start without them.
@@ -49,7 +55,7 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 There is no API for granting the Moderator permission. After the first deploy, make at least one:
 
 ```sh
-make moderator email=someone@example.com          # docker compose
+make moderator email=someone@example.com env=prod   # docker compose, from the repo root
 python -m src.commands.moderators someone@example.com   # anywhere the app's settings are loaded
 ```
 

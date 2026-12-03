@@ -1,3 +1,5 @@
+# Everything the clients (web/, android/) need locally: the API (api/) and its Postgres, Valkey and S3.
+# Run through the root Makefile (`make dev`) from the repo root. Env files live in api/.
 services:
   postgres:
     image: postgis/postgis:17-3.5-alpine
@@ -5,8 +7,10 @@ services:
       - 5433:5432
     volumes:
       - travel_pgdb:/var/lib/postgresql/data
+      # Creates the staging and prod databases on a fresh volume; the script is kept out of git (.gitignore).
       - ./init-db.sh/01_create_databases.sh:/docker-entrypoint-initdb.d/01_create_databases.sh
     environment:
+      # From the env file the Makefile passes with --env-file (api/.env.<env>); "travel" only if it has none.
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-travel}
       - POSTGRES_USER=${POSTGRES_USER:-travel}
       - POSTGRES_MULTIPLE_DATABASES=travel,travel_staging,travel_prod
@@ -21,7 +25,7 @@ services:
 
   fastapi:
     build:
-      context: .
+      context: ./api
       dockerfile: Dockerfile
     ports:
       - 8000:8000
@@ -36,16 +40,16 @@ services:
     networks:
       - travel_net
     volumes:
-      - .:/app
+      - ./api:/app
     entrypoint: ["/app/entrypoint.sh"]
     command: []
     env_file:
-      - ${ENV_FILE:-.env.dev}
+      - ${ENV_FILE:-api/.env.dev}
 
   # Background Automated Checks and the sweeper/nightly tasks (src/worker.py).
   worker:
     build:
-      context: .
+      context: ./api
       dockerfile: Dockerfile
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-dev}
@@ -56,17 +60,17 @@ services:
     networks:
       - travel_net
     volumes:
-      - .:/app
+      - ./api:/app
     entrypoint: ["uv", "run", "taskiq", "worker", "src.worker:broker"]
     healthcheck:
       disable: true  # the image's healthcheck probes the API port
     env_file:
-      - ${ENV_FILE:-.env.dev}
+      - ${ENV_FILE:-api/.env.dev}
 
   # Queues the scheduled tasks (sweeper every minute, rating refresh nightly). Run exactly one.
   scheduler:
     build:
-      context: .
+      context: ./api
       dockerfile: Dockerfile
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-dev}
@@ -77,14 +81,14 @@ services:
     networks:
       - travel_net
     volumes:
-      - .:/app
+      - ./api:/app
     entrypoint: ["uv", "run", "taskiq", "scheduler", "src.worker:scheduler"]
     healthcheck:
       disable: true
     env_file:
-      - ${ENV_FILE:-.env.dev}
+      - ${ENV_FILE:-api/.env.dev}
 
-  # Local stand-in for Cloudflare R2 (S3-compatible): dev-only credentials in docker/seaweedfs-s3.json.
+  # Local stand-in for Cloudflare R2 (S3-compatible): dev-only credentials in api/docker/seaweedfs-s3.json.
   # Create the buckets once with `make dev-buckets`.
   s3:
     image: chrislusf/seaweedfs:3.80
@@ -92,7 +96,7 @@ services:
     ports:
       - 8333:8333
     volumes:
-      - ./docker/seaweedfs-s3.json:/etc/s3.json:ro
+      - ./api/docker/seaweedfs-s3.json:/etc/s3.json:ro
       - s3_data:/data
     networks:
       - travel_net

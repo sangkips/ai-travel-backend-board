@@ -1,0 +1,11 @@
+# Test and CI tools, on top of the runtime requirements (never in the Docker image).
+-r requirements.txt
+
+pytest
+pytest-asyncio
+ruff
+pyright
+
+# Security scanning (used by CI)
+bandit
+pip-audit

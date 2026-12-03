@@ -1,4 +1,5 @@
-# Runtime
+# Runtime: what the API, worker and scheduler need (and all the Docker image installs).
+# Test and CI tools live in requirements-dev.txt.
 fastapi[standard]
 strawberry-graphql[fastapi]
 uvicorn
@@ -11,18 +12,8 @@ alembic
 geoalchemy2
 shapely
 bcrypt
-python-jose[cryptography]
-
-# Test & tooling (used by CI)
-pytest
-pytest-asyncio
+PyJWT>=2.10,<3  # HS256 access tokens (replaced python-jose: unmaintained, open advisories)
 httpx
-ruff
-pyright
-
-# Security scanning (used by CI)
-bandit
-pip-audit
 taskiq~=0.13.0
 taskiq-redis~=1.2.4
 google-genai~=3.6.1

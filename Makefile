@@ -1,104 +1,138 @@
-run:
-	uv run fastapi dev src/main.py
-# 	uv run uvicorn src.main:app --reload --port 8001
+# SafeTrail: every command for every app, run from the repo root.
+#
+#   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod)
+#   Every app    test, lint, format, format-check, check-all, sync        (each app's own version)
+#   Per app      api-*  (later web-*, android-*)
+#   API ops      dev-buckets, moderator, migrate-*                       (inside the running containers)
+#
+# Env files live in api/ (api/.env.dev, api/.env.staging, api/.env.prod).
 
+.PHONY: dev staging prod up down ps logs build rebuild \
+	test lint format format-check check-all sync \
+	api-run api-test api-lint api-format api-format-check api-check-all api-sync api-install \
+	dev-buckets moderator \
+	migrate-create migrate-up migrate-down migrate-history migrate-current migrate-heads migrate-stamp migrate-reset \
+	migrate-create-env migrate-up-env migrate-down-env migrate-history-env
 
-test:
-	uv run pytest
+# ── Whole stack (API, worker, scheduler, Postgres, Valkey, S3 stand-in) ─────
+# Which environment the stack runs as: make up env=staging. Its settings come from api/.env.<env>,
+# passed to compose twice: --env-file for ${...} values in docker-compose.yml (e.g. POSTGRES_PASSWORD),
+# ENV_FILE for the app containers.
+env ?= dev
+# (--env-file only if the file exists, so ps/logs/down/exec still work without it.)
+COMPOSE = ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
+
+dev:
+	$(MAKE) up env=dev
+
+staging:
+	$(MAKE) up env=staging
+
+prod:
+	$(MAKE) up env=prod
+
+up:
+	$(COMPOSE) up -d
+
+down:
+	$(COMPOSE) down
+
+ps:
+	$(COMPOSE) ps
+
+logs:
+	$(COMPOSE) logs fastapi --tail=15
+
+build:
+	$(COMPOSE) up --build -d
+
+# Wipes the database and other volumes: dev only.
+rebuild:
+	@if [ "$(env)" != "dev" ]; then echo "rebuild deletes the database volumes; it only runs with env=dev"; exit 1; fi
+	$(COMPOSE) down -v
+	$(COMPOSE) pull
+	$(COMPOSE) up --build -d
+
+# ── Every app (add web-* / android-* prerequisites as those apps arrive) ────
+test: api-test
+
+lint: api-lint
+
+format: api-format
+
+format-check: api-format-check
+
+check-all: api-check-all
+
+sync: api-sync
+
+# ── API (api/) ──────────────────────────────────────────────────────────────
+api-run:
+	cd api && uv run fastapi dev src/main.py
+
+api-test:
+	cd api && uv run pytest
+
+api-lint:
+	cd api && uv run ruff check .
+
+api-format:
+	cd api && uv run ruff format .
+
+api-format-check:
+	cd api && uv run ruff format --check .
+
+api-check-all:
+	cd api && uv run ruff check . && uv run ruff format --check . && uv run pyright
+
+api-sync:
+	cd api && uv venv --clear && uv pip install -r requirements-dev.txt
+
+api-install:
+	cd api && uv pip install -r requirements-dev.txt
 
 # Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
 dev-buckets:
-	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | docker compose exec -T s3 weed shell; done
+	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | $(COMPOSE) exec -T s3 weed shell; done
 
 # Grant the Moderator permission (there is no API for it): make moderator email=someone@example.com
 moderator:
-	docker compose exec fastapi uv run python -m src.commands.moderators "$(email)"
+	$(COMPOSE) exec fastapi uv run python -m src.commands.moderators "$(email)"
 
-install:
-	uv pip install -r requirements.txt
-
-ps:
-	docker compose ps
-
-up:
-	docker compose up -d
-
-down:
-	docker compose down
-
-logs:
-	docker compose logs fastapi --tail=15
-
-sync:
-	uv venv --clear && uv pip install -r requirements.txt
-
-build:
-	docker compose up --build -d
-
-rebuild:
-	docker compose down -v
-	docker compose pull
-	ENVIRONMENT=dev ENV_FILE=.env.dev docker compose up --build -d
-
-# Alembic migrations
+# Alembic migrations (run inside the fastapi container)
 migrate-create:
-	docker compose exec fastapi uv run alembic revision --autogenerate -m "$(msg)"
+	$(COMPOSE) exec fastapi uv run alembic revision --autogenerate -m "$(msg)"
 
 migrate-up:
-	docker compose exec fastapi uv run alembic upgrade head
+	$(COMPOSE) exec fastapi uv run alembic upgrade head
 
 migrate-down:
-	docker compose exec fastapi uv run alembic downgrade -1
+	$(COMPOSE) exec fastapi uv run alembic downgrade -1
 
 migrate-history:
-	docker compose exec fastapi uv run alembic history
+	$(COMPOSE) exec fastapi uv run alembic history
 
 migrate-current:
-	docker compose exec fastapi uv run alembic current
+	$(COMPOSE) exec fastapi uv run alembic current
 
 migrate-heads:
-	docker compose exec fastapi uv run alembic heads
+	$(COMPOSE) exec fastapi uv run alembic heads
 
 migrate-stamp:
-	docker compose exec fastapi uv run alembic stamp $(rev)
+	$(COMPOSE) exec fastapi uv run alembic stamp $(rev)
 
 migrate-reset:
-	docker compose exec fastapi uv run alembic stamp base
+	$(COMPOSE) exec fastapi uv run alembic stamp base
 
-# Environment-specific migrations
+# Environment-specific migrations: make migrate-up-env env=staging
 migrate-create-env:
-	docker compose exec -e ENVIRONMENT=$(env) fastapi uv run alembic revision --autogenerate -m "$(msg)"
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic revision --autogenerate -m "$(msg)"
 
 migrate-up-env:
-	docker compose exec -e ENVIRONMENT=$(env) fastapi uv run alembic upgrade head
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic upgrade head
 
 migrate-down-env:
-	docker compose exec -e ENVIRONMENT=$(env) fastapi uv run alembic downgrade -1
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic downgrade -1
 
 migrate-history-env:
-	docker compose exec -e ENVIRONMENT=$(env) fastapi uv run alembic history
-
-# Code quality
-lint:
-	uv run ruff check .
-
-format:
-	uv run ruff format .
-
-format-check:
-	uv run ruff format --check .
-
-check-all:
-	uv run ruff check . && uv run ruff format --check . && uv run pyright
-
-
-dev:
-	ENVIRONMENT=dev ENV_FILE=.env.dev docker compose up -d
-
-staging:
-	ENVIRONMENT=staging ENV_FILE=.env.staging docker compose up -d
-
-prod:
-	ENVIRONMENT=production ENV_FILE=.env.prod docker compose up -d
-
-
+	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic history
