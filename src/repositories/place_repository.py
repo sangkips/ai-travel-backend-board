@@ -133,6 +133,9 @@ class PlaceRepository:
     ) -> list[dict[str, Any]]:
         """Return places within radius_km of (lat, lng) ordered by distance.
 
+        Inside a Place (``inside_place_id``), if nothing matches within the radius at all, the radius is
+        dropped: large Places reach far beyond any sensible radius. ``distance_km`` shows how far out.
+
         Uses PostGIS ST_DWithin on geography so the radius is in metres and
         the spatial index fires correctly.
 
@@ -143,16 +146,7 @@ class PlaceRepository:
         place_geo = cast(Place.location, Geography)
         query_geo = cast(func.ST_SetSRID(point, 4326), Geography)
 
-        stmt = (
-            select(
-                Place,
-                func.ST_Distance(place_geo, query_geo).label("distance_m"),
-            )
-            .where(ST_DWithin(place_geo, query_geo, radius_km * 1000))
-            .order_by("distance_m")
-            .limit(limit)
-            .offset(offset)
-        )
+        stmt = select(Place, func.ST_Distance(place_geo, query_geo).label("distance_m"))
 
         if min_safety_score is not None:
             # Unrated places have no Safety verdict yet, whatever their raw average.
@@ -178,7 +172,17 @@ class PlaceRepository:
                 getattr(Place, columns.place_rating_count) >= MIN_ASPECT_RATINGS,
             )
 
-        rows = await self.db.execute(stmt)
+        within = stmt.where(ST_DWithin(place_geo, query_geo, radius_km * 1000))
+        rows = (await self.db.execute(within.order_by("distance_m").limit(limit).offset(offset))).all()
+        if not rows and inside_place_id is not None and radius_km > 0:  # a radius of 0 or less asks for nothing
+            # An empty later page only means the radius results ran out; fall back only if there were none.
+            none_within = (
+                offset == 0
+                or not (await self.db.execute(select(within.with_only_columns(Place.id).limit(1).exists()))).scalar()
+            )
+            if none_within:
+                rows = (await self.db.execute(stmt.order_by("distance_m").limit(limit).offset(offset))).all()
+
         results = []
         for place, distance_m in rows:
             results.append({"place": place, "distance_km": round(distance_m / 1000, 2)})

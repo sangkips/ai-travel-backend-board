@@ -20,7 +20,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -112,7 +112,8 @@ class Place(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("name", "created_by_id", name="uq_place_name_creator"),
+        # One name per Discoverer, ignoring case (names are stored trimmed, with single spaces).
+        Index("uq_place_name_creator", func.lower(text("name")), "created_by_id", unique=True),
         # Searches measure in metres on geography; the geometry index can't serve those.
         Index("idx_places_location_geography", text("(location::geography)"), postgresql_using="gist"),
     )

@@ -549,12 +549,16 @@ class Query:
         tourism_type: GQLTourismType | None = None,  # type: ignore[valid-type]
         aspect_minimums: list[AspectMinimumInput] | None = None,
         kinds: list[GQLPlaceKind] | None = None,  # type: ignore[valid-type]  # omitted or empty: any kind
-        # Any depth below that Place, not the Place itself; radius_km still applies, so widen it for big Places.
+        # Any depth below that Place, not the Place itself. If nothing inside matches within radius_km,
+        # the whole Place is searched (nearest first): large Places reach far beyond any sensible radius.
         inside_place_id: uuid.UUID | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> list[GQLPlace]:
-        """Return places within radius_km ordered by distance, matching every filter given."""
+        """Return places within radius_km ordered by distance, matching every filter given.
+
+        With insidePlaceId, if nothing inside matches within radius_km, the radius is dropped.
+        """
         user = info.context.get("current_user")
         service = PlaceService(PlaceRepository(info.context["db"]))
         items = await service.get_nearby(

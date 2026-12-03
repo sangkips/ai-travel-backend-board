@@ -22,6 +22,10 @@ from src.schemas.places import (
 from src.services.moderator_service import is_moderator, require_moderator
 
 
+class NameAlreadyUsedError(ValueError):
+    """The user already added a Place with this name (ignoring case and spacing)."""
+
+
 class PlaceService:
     """Handles place creation and spatial discovery queries."""
 
@@ -37,9 +41,12 @@ class PlaceService:
         """
         if data.parent_place_id is not None and await self._places.get_by_id(data.parent_place_id) is None:
             raise ValueError("Parent place not found")
+        name = " ".join(data.name.split())  # "  Buffalo   Camp " is "Buffalo Camp"
+        if not name:
+            raise ValueError("A Place needs a name")
         geom = from_shape(Point(data.lng, data.lat), srid=4326)
         place = Place(
-            name=data.name,
+            name=name,
             kind=data.kind,
             parent_place_id=data.parent_place_id,
             location=geom,
@@ -51,7 +58,7 @@ class PlaceService:
         try:
             place = await self._places.create(place)
         except PlaceNameTakenError:
-            raise ValueError(f'You\'ve already added a Place called "{data.name}"') from None
+            raise NameAlreadyUsedError(f'You\'ve already added a Place called "{name}"') from None
         return self._to_place_out(place, current_user_id=created_by_id)
 
     async def get_place(self, place_id: uuid.UUID, current_user_id: uuid.UUID | None = None) -> PlaceOut | None:

@@ -65,3 +65,57 @@ async def test_searching_inside_a_place_finds_everything_nested_in_it_at_any_dep
     await create_place(client, token, lat=lat, lng=lng)  # nearby, but not inside the reserve
 
     assert await nearby(client, lat, lng, f', insidePlaceId: "{reserve}"') == {camp, viewpoint}
+
+
+async def test_searching_inside_a_place_looks_beyond_the_radius_when_nothing_is_within_it(
+    client: httpx.AsyncClient,
+):
+    lat, lng = empty_spot()
+    token = await sign_up(client)
+    reserve = await create_place(client, token, kind="PARK_RESERVE", lat=lat, lng=lng)
+    far_camp = await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat + 0.27, lng=lng)
+
+    assert await nearby(client, lat, lng, f', insidePlaceId: "{reserve}"') == {far_camp}  # ~30 km, radius 1 km
+
+
+async def test_searching_inside_a_place_keeps_to_the_radius_when_something_is_within_it(
+    client: httpx.AsyncClient,
+):
+    # Regression guard (mutation-verified): the fallback is only for when nothing is within the radius.
+    lat, lng = empty_spot()
+    token = await sign_up(client)
+    reserve = await create_place(client, token, kind="PARK_RESERVE", lat=lat, lng=lng)
+    near_camp = await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat, lng=lng)
+    await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat + 0.27, lng=lng)
+
+    assert await nearby(client, lat, lng, f', insidePlaceId: "{reserve}"') == {near_camp}
+
+
+async def test_a_later_empty_page_inside_a_place_does_not_switch_to_the_fallback(client: httpx.AsyncClient):
+    # Regression guard (mutation-verified): page 2 being empty means the radius results ran out.
+    lat, lng = empty_spot()
+    token = await sign_up(client)
+    reserve = await create_place(client, token, kind="PARK_RESERVE", lat=lat, lng=lng)
+    await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat, lng=lng)
+    await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat + 0.27, lng=lng)
+
+    d = await data(
+        client,
+        f'{{ nearbyPlaces(lat: {lat}, lng: {lng}, radiusKm: 1, insidePlaceId: "{reserve}", limit: 1, offset: 1)'
+        " { id } }",
+    )
+
+    assert d["nearbyPlaces"] == []
+
+
+async def test_a_zero_radius_inside_a_place_finds_nothing(client: httpx.AsyncClient):
+    lat, lng = empty_spot()
+    token = await sign_up(client)
+    reserve = await create_place(client, token, kind="PARK_RESERVE", lat=lat, lng=lng)
+    await create_place(client, token, kind="CAMP_LODGE", parent_place_id=reserve, lat=lat + 0.27, lng=lng)
+
+    d = await data(
+        client, f'{{ nearbyPlaces(lat: {lat}, lng: {lng}, radiusKm: 0, insidePlaceId: "{reserve}") {{ id }} }}'
+    )
+
+    assert d["nearbyPlaces"] == []

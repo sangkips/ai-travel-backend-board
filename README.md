@@ -7,7 +7,7 @@ Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); key design decisions l
 ## What works today
 
 - Sign-up and login (JWT); users declare a role: Tourist, Tour Guide, or Driver.
-- Add Places on the map with a Place Kind (camp, hotel, reserve…), optionally inside a Parent Place (Buffalo Camp inside the Maasai Mara); search nearby (PostGIS) by Aspect minimums, Place Kind, or inside a Parent Place at any depth.
+- Add Places on the map with a Place Kind (camp, hotel, reserve…), optionally inside a Parent Place (Buffalo Camp inside the Maasai Mara); search nearby (PostGIS) by Aspect minimums, Place Kind, or inside a Parent Place at any depth (if nothing inside is within the radius, the whole Place is searched). A user's Place names are unique ignoring case and spacing.
 - Before adding a Place, ask for its Possible Duplicates: similarly named Places within 100 m or under the same Parent Place (`possibleDuplicates`, Postgres `pg_trgm`).
 - Review a Place: a required 1–5 Safety rating, optional Food, Cleanliness, Value, Accessibility and Transport ratings, Tourism Type, optional text, and the date of the visit.
 - Every Aspect, and the Safety Label, shows a result only once 3 people have rated it; it counts only each person's latest rating, and only visits from the last 12 months when there are enough of them.
