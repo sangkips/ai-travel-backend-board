@@ -8,7 +8,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
 from src.models.places import Place
-from src.repositories.place_repository import PlaceRepository
+from src.repositories.place_repository import PlaceNameTakenError, PlaceRepository
 from src.schemas.places import (
     CreatePlaceInput,
     PlaceListItem,
@@ -28,7 +28,7 @@ class PlaceService:
         """Add a new place to the map, optionally inside a Parent Place.
 
         The PostGIS POINT is built from (lng, lat) per the WGS84 convention.
-        Raises ValueError if the Parent Place does not exist.
+        Raises ValueError if the Parent Place does not exist, or the user already added a Place with this name.
         """
         if data.parent_place_id is not None and await self._places.get_by_id(data.parent_place_id) is None:
             raise ValueError("Parent place not found")
@@ -43,7 +43,10 @@ class PlaceService:
             country=data.country,
             created_by_id=created_by_id,
         )
-        place = await self._places.create(place)
+        try:
+            place = await self._places.create(place)
+        except PlaceNameTakenError:
+            raise ValueError(f'You\'ve already added a Place called "{data.name}"') from None
         return self._to_place_out(place, current_user_id=created_by_id)
 
     async def get_place(self, place_id: uuid.UUID, current_user_id: uuid.UUID | None = None) -> PlaceOut | None:

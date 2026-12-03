@@ -204,3 +204,29 @@ async def test_unrated_places_are_not_found_by_a_minimum_safety_search(client: h
 
     d = await data(client, "{ nearbyPlaces(lat: -1.5, lng: 35.1, radiusKm: 1, minSafetyScore: 4, limit: 100) { id } }")
     assert lonely_five_star not in {p["id"] for p in d["nearbyPlaces"]}
+
+
+async def test_adding_a_second_place_with_the_same_name_says_so_without_exposing_internals(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    add_buffalo_camp = (
+        'mutation { createPlace(data: {name: "Buffalo Camp", lat: -1.5, lng: 35.1, kind: CAMP_LODGE}) { id } }'
+    )
+    first = (await data(client, add_buffalo_camp, token=token))["createPlace"]["id"]
+
+    body = await gql(client, add_buffalo_camp, token=token)
+
+    [error] = body["errors"]
+    assert error["message"] == 'You\'ve already added a Place called "Buffalo Camp"'
+    assert first not in str(body)
+
+
+async def test_another_user_may_add_a_place_with_a_name_someone_else_used(client: httpx.AsyncClient):
+    # Regression guard: names are unique per Discoverer only; Possible Duplicates handle the rest.
+    add_buffalo_camp = (
+        'mutation { createPlace(data: {name: "Buffalo Camp", lat: -1.5, lng: 35.1, kind: CAMP_LODGE}) { id } }'
+    )
+    await gql(client, add_buffalo_camp, token=await sign_up(client))
+
+    d = await data(client, add_buffalo_camp, token=await sign_up(client))
+
+    assert d["createPlace"]["id"]
