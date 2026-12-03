@@ -41,11 +41,19 @@ def rewrite_host(url: str, docker_host: str, new_host: str = "localhost") -> str
     return urlunparse(parsed._replace(netloc=netloc))
 
 
+# Public, so only for dev and test: anyone could sign tokens with it.
+DEFAULT_SECRET_KEY = "change-me-in-production"
+# Keys anyone can read in this repo (the default, and .env.example's placeholder): never for staging/prod.
+PUBLIC_SECRET_KEYS = {DEFAULT_SECRET_KEY, "change-me-to-a-long-random-string"}
+# HS256 needs a key at least as long as its 32-byte hash (RFC 7518 §3.2).
+MIN_SECRET_KEY_BYTES = 32
+
+
 class Settings(BaseSettings):
     ENVIRONMENT: Literal["dev", "staging", "prod", "test"] = "dev"
     DATABASE_URL: str
     VALKEY_URL: str
-    SECRET_KEY: str = "change-me-in-production"  # Override via env var
+    SECRET_KEY: str = DEFAULT_SECRET_KEY  # signs access tokens; staging/prod must set their own
 
     # Automated Check (docs/adr/0002). "fake" approves everything: dev/test only.
     MODERATION_PROVIDER: Literal["fake", "gemini"] = "fake"
@@ -69,6 +77,12 @@ class Settings(BaseSettings):
         if os.getenv("DOCKER_ENV") != "true":
             self.DATABASE_URL = rewrite_host(self.DATABASE_URL, "postgres")
             self.VALKEY_URL = rewrite_host(self.VALKEY_URL, "valkey")
+        too_weak = self.SECRET_KEY in PUBLIC_SECRET_KEYS or len(self.SECRET_KEY.encode()) < MIN_SECRET_KEY_BYTES
+        if self.ENVIRONMENT in ("staging", "prod") and too_weak:
+            raise ValueError(
+                f"SECRET_KEY must be a random value of at least {MIN_SECRET_KEY_BYTES} bytes in staging and prod"
+                " (openssl rand -hex 32)"
+            )
         if self.MODERATION_PROVIDER == "fake" and self.ENVIRONMENT in ("staging", "prod"):
             raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini in staging/prod")
         if self.MODERATION_PROVIDER == "gemini" and not (self.GEMINI_API_KEY and self.GEMINI_MODEL):
