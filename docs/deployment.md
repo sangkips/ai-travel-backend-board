@@ -1,0 +1,44 @@
+# Deploying SafeTrail
+
+Things a staging or production deploy needs that `make dev` sets up for you. The api container runs `alembic upgrade head` on start, so most of these must be done **before** the first deploy that includes the migration named.
+
+## Postgres extensions
+
+The database needs two extensions. Migrations create them with `CREATE EXTENSION IF NOT EXISTS`, which only works if the migration user may create extensions.
+
+| Extension | Needed from | Used for |
+|---|---|---|
+| `postgis` | the start | Place locations, nearby search |
+| `pg_trgm` | migration `a7c4e1f9b2d6` (slice 5) | Possible Duplicates: Place name similarity |
+
+- **Self-hosted on the `postgis/postgis` image** (as in `docker-compose.yml`): both ship with the image, and the `travel` user owns the database, so nothing to do.
+- **Managed Postgres** (RDS, Cloud SQL, Supabase, Neon…): both are widely supported (check your provider's list of extensions), but the migration user may lack the right to create them. If `alembic upgrade head` fails with `permission denied to create extension "pg_trgm"`, have an admin run this once in the app database, then redeploy:
+
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS pg_trgm;
+  ```
+
+  Check with `SELECT extname FROM pg_extension;`.
+- Downgrading past `a7c4e1f9b2d6` leaves `pg_trgm` installed on purpose; it may be used elsewhere.
+
+## Index builds that block writes
+
+Migration `a7c4e1f9b2d6` builds `idx_places_location_geography`. While it builds, inserts and updates on `places` wait (adding a Place, or a Review refreshing a Place's ratings); reads carry on. That takes milliseconds on a small table. If `places` has hundreds of thousands of rows, build the index by hand first so the migration finds it already there:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_places_location_geography ON places USING gist ((location::geography));
+```
+
+and then deploy; the migration skips an index that already exists.
+
+## Photo storage (Cloudflare R2)
+
+See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the settings in [`.env.example`](../.env.example).
+
+- Two buckets: a private incoming bucket and a public bucket on a custom domain (`PHOTO_PUBLIC_BASE_URL`).
+- All six storage settings are required; the app won't start without them.
+- Give the incoming bucket a lifecycle rule that expires objects (for example after 30 days) so originals whose deletion failed don't pile up.
+
+## Moderation
+
+`MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)).
