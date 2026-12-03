@@ -2,6 +2,10 @@
 
 Things a staging or production deploy needs that `make dev` sets up for you. The api container runs `alembic upgrade head` on start, so most of these must be done **before** the first deploy that includes the migration named.
 
+## Env files and commands live in `api/`
+
+Since the monorepo move, the backend is in `api/`: its env files are `api/.env.dev`, `api/.env.staging`, `api/.env.prod` (copy from `api/.env.example`), and `make` targets run from `api/`. On a machine set up before the move, move the existing files: `mv .env.dev .env.staging .env.prod api/` (whichever exist), then `cd api && make prod` (or `dev`, `staging`).
+
 ## Postgres extensions
 
 The database needs two extensions. Migrations create them with `CREATE EXTENSION IF NOT EXISTS`, which only works if the migration user may create extensions.
@@ -33,7 +37,7 @@ and then deploy; the migration skips an index that already exists.
 
 ## Photo storage (Cloudflare R2)
 
-See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the settings in [`.env.example`](../.env.example).
+See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the settings in [`api/.env.example`](../api/.env.example).
 
 - Two buckets: a private incoming bucket and a public bucket on a custom domain (`PHOTO_PUBLIC_BASE_URL`).
 - All six storage settings are required; the app won't start without them.

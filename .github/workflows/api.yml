@@ -1,14 +1,16 @@
-name: CI Pipeline
+name: API
 
 on:
   push:
     branches:
       - main
       - develop
+    paths: ['api/**', 'docker-compose.yml', '.github/workflows/api.yml']
   pull_request:
     branches:
       - develop
     types: [opened, synchronize, reopened]
+    paths: ['api/**', 'docker-compose.yml', '.github/workflows/api.yml']
   schedule:
     # Weekly Monday 06:00 UTC – re-scan already-merged code for newly
     # disclosed CVEs even when there is no PR/push activity.
@@ -22,6 +24,9 @@ permissions:
 jobs:
   lint-typecheck-test-build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api  # the backend lives in api/ (web/ and android/ have their own workflows)
 
     services:
       postgres:
@@ -57,8 +62,8 @@ jobs:
       - name: Cache uv dependencies
         uses: actions/cache@v4
         with:
-          path: .venv
-          key: ${{ runner.os }}-uv-${{ hashFiles('pyproject.toml', 'requirements.txt') }}
+          path: api/.venv
+          key: ${{ runner.os }}-uv-${{ hashFiles('api/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-uv-
 
@@ -107,7 +112,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
-          scan-ref: .
+          scan-ref: .  # the whole repo: compose, workflows and the other folders' files too
           scanners: vuln,secret,misconfig
           severity: CRITICAL,HIGH
           ignore-unfixed: false
@@ -137,8 +142,8 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: Dockerfile
+          context: api
+          file: api/Dockerfile
           push: false
           load: true  # load into the local daemon so Trivy can scan it
           tags: ai-travel-backend:latest

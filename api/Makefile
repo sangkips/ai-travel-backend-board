@@ -38,7 +38,7 @@ build:
 rebuild:
 	docker compose down -v
 	docker compose pull
-	ENVIRONMENT=dev ENV_FILE=.env.dev docker compose up --build -d
+	ENVIRONMENT=dev ENV_FILE=api/.env.dev docker compose up --build -d
 
 # Alembic migrations
 migrate-create:
@@ -93,12 +93,12 @@ check-all:
 
 
 dev:
-	ENVIRONMENT=dev ENV_FILE=.env.dev docker compose up -d
+	ENVIRONMENT=dev ENV_FILE=api/.env.dev docker compose up -d
 
 staging:
-	ENVIRONMENT=staging ENV_FILE=.env.staging docker compose up -d
+	ENVIRONMENT=staging ENV_FILE=api/.env.staging docker compose up -d
 
 prod:
-	ENVIRONMENT=production ENV_FILE=.env.prod docker compose up -d
+	ENVIRONMENT=prod ENV_FILE=api/.env.prod docker compose up -d
 
 
