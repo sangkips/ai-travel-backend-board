@@ -36,7 +36,7 @@ make sync         # local virtualenv from requirements.txt
 make run          # api on the host with reload
 ```
 
-Other environments: `make staging`, `make prod`. Migrations: `make migrate-create msg="…"`, `make migrate-up`, `make migrate-down`, or the `-env env=staging` variants.
+Other environments: `make staging`, `make prod`; before deploying, read [docs/deployment.md](docs/deployment.md) (Postgres extensions such as `pg_trgm`, R2 buckets, moderation keys). Migrations: `make migrate-create msg="…"`, `make migrate-up`, `make migrate-down`, or the `-env env=staging` variants.
 
 ## Checks
 

@@ -31,6 +31,7 @@ def upgrade() -> None:
         "places",
         [sa.text("(location::geography)")],
         postgresql_using="gist",
+        if_not_exists=True,  # may be pre-built CONCURRENTLY on a big table (docs/deployment.md)
     )
 
 

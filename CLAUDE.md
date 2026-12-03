@@ -55,7 +55,7 @@ Moderation settings: `MODERATION_PROVIDER` (`fake` approves everything and is re
 
 ## Migrations
 
-Alembic runs async against `settings.DATABASE_URL`; new model modules must be added to `src/models/__init__.py` or autogenerate won't see them. Migrations must preserve existing data (backfill before making a column `NOT NULL`). Verify with `alembic upgrade head`, `alembic check` (should report no new operations), and a downgrade/upgrade round trip. The `make migrate-*` targets run inside the docker `fastapi` container, whose entrypoint runs `alembic upgrade head` on start.
+Alembic runs async against `settings.DATABASE_URL`; new model modules must be added to `src/models/__init__.py` or autogenerate won't see them. Migrations must preserve existing data (backfill before making a column `NOT NULL`). A migration that needs a Postgres extension or an operator step must be added to `docs/deployment.md`. Verify with `alembic upgrade head`, `alembic check` (should report no new operations), and a downgrade/upgrade round trip. The `make migrate-*` targets run inside the docker `fastapi` container, whose entrypoint runs `alembic upgrade head` on start.
 
 ## Conventions
 
