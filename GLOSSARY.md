@@ -17,7 +17,7 @@ A Place that sits inside a Parent Place. Its ratings are its own and never roll 
 _Avoid_: Sub-place, sub-location
 
 **Boundary**:
-The outline of a large Place on the map, set by a Moderator. A new Place dropped inside a Boundary is suggested as that Place's child.
+The outline of a large Place on the map, set by a Moderator. A new Place dropped inside a Boundary is suggested as that Place's child (innermost Boundary first); the user decides, nothing is assigned automatically.
 _Avoid_: Polygon, perimeter, geofence
 
 **Place Kind**:
@@ -65,7 +65,7 @@ _Avoid_: Current role, user type
 ## Photos
 
 **Photo**:
-An image a reviewer took at a Place, attached to their Review and shown in the Place's gallery. Up to 10 per Review (Rejected ones don't count). It is published only with its location and camera details removed, and only when both it and its Review are Approved.
+An image a reviewer took at a Place, attached to their Review and shown in the Place's gallery. Up to 10 per Review (Rejected ones don't count). It is published only with its location and camera details removed, and only when both it and its Review are Approved: its files are public only while its Review is, and a Rejected Review's Photos are Rejected with it.
 _Avoid_: Image, media, picture, upload
 
 **Gallery**:
@@ -73,7 +73,7 @@ A Place's public Photos, newest first.
 _Avoid_: Album, media
 
 **Cover Photo**:
-The one Photo shown for a Place: from its highest-voted Review, the newest on ties.
+The one Photo shown for a Place: the one a Moderator chose, while it is visible; otherwise from its highest-voted Review, the newest on ties.
 _Avoid_: Thumbnail, hero image
 
 ## Moderation

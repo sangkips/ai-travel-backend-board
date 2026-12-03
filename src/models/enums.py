@@ -92,3 +92,11 @@ class NotificationKind(enum.StrEnum):
     REVIEW_ON_YOUR_PLACE = "REVIEW_ON_YOUR_PLACE"  # to a Discoverer: a Review of their Place was published
     REVIEW_REJECTED = "REVIEW_REJECTED"  # to an author, with the reason
     PHOTO_REJECTED = "PHOTO_REJECTED"  # to a Photo's author, with the reason
+
+
+class PhotoFiles(enum.StrEnum):
+    """Where a Photo's cleaned files are in object storage."""
+
+    NONE = "NONE"  # not made yet, or deleted
+    HIDDEN = "HIDDEN"  # private, under hidden/ in the incoming bucket
+    PUBLIC = "PUBLIC"  # in the public bucket

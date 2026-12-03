@@ -184,6 +184,26 @@ class PlaceRepository:
             results.append({"place": place, "distance_km": round(distance_m / 1000, 2)})
         return results
 
+    async def set_boundary(self, place_id: uuid.UUID, boundary: Any | None) -> None:
+        """Set or clear a Place's Boundary."""
+        await self.db.execute(update(Place).where(Place.id == place_id).values(boundary=boundary))
+        await self.db.commit()
+
+    async def set_cover_photo(self, place_id: uuid.UUID, photo_id: uuid.UUID | None) -> None:
+        """Choose a Place's Cover Photo, or go back to the automatic one with None."""
+        await self.db.execute(update(Place).where(Place.id == place_id).values(cover_photo_id=photo_id))
+        await self.db.commit()
+
+    async def enclosing_boundaries(self, lat: float, lng: float) -> list[Place]:
+        """Places whose Boundary contains (lat, lng), innermost (smallest) first."""
+        point = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+        stmt = (
+            select(Place)
+            .where(Place.boundary.is_not(None), func.ST_Covers(Place.boundary, point))
+            .order_by(func.ST_Area(Place.boundary))
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def possible_duplicates(
         self, name: str, lat: float, lng: float, parent_place_id: uuid.UUID | None
     ) -> list[Place]:

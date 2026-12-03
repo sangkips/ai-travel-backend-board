@@ -284,6 +284,14 @@ class AspectMinimumInput:
 
 
 @strawberry.input
+class PointInput:
+    """A point on the map."""
+
+    lat: float
+    lng: float
+
+
+@strawberry.input
 class SignUpInput:
     """Registration payload."""
 
@@ -445,7 +453,11 @@ def _gql_photo(p) -> GQLPhoto:
 def _moderation_service(info: Info) -> ModerationService:
     db = info.context["db"]
     return ModerationService(
-        ReviewRepository(db), PlaceRepository(db), NotificationRepository(db), EventsRepository(info.context["valkey"])
+        ReviewRepository(db),
+        PlaceRepository(db),
+        NotificationRepository(db),
+        EventsRepository(info.context["valkey"]),
+        review_photos=_photo_service(info),
     )
 
 
@@ -471,6 +483,7 @@ def _moderator_service(info: Info) -> ModeratorService:
         PhotoRepository(db),
         PhotoStorageRepository(),
         NotificationRepository(db),
+        PlaceRepository(db),
     )
 
 
@@ -600,6 +613,12 @@ class Query:
         return [_gql_place(p) for p in places]
 
     @strawberry.field
+    async def suggested_parent_places(self, info: Info, lat: float, lng: float) -> list[GQLPlace]:
+        """Places whose Boundary contains this point, innermost first: suggestions for a new Place's parent."""
+        places = await PlaceService(PlaceRepository(info.context["db"])).suggested_parent_places(lat, lng)
+        return [_gql_place(p) for p in places]
+
+    @strawberry.field
     async def possible_duplicates(
         self,
         info: Info,
@@ -708,15 +727,41 @@ class Mutation:
         return _gql_place(place)
 
     @strawberry.mutation
+    async def set_boundary(self, info: Info, place_id: uuid.UUID, points: list[PointInput] | None) -> GQLPlace:
+        """Outline a large Place (it closes itself), or remove its Boundary with null (Moderators only)."""
+        user = _require_user(info)
+        db = info.context["db"]
+        try:
+            place = await PlaceService(PlaceRepository(db), UserRepository(db)).set_boundary(
+                place_id, None if points is None else [(p.lat, p.lng) for p in points], user_id=user["user_id"]
+            )
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(str(exc)) from exc
+        return _gql_place(place)
+
+    @strawberry.mutation
+    async def set_cover_photo(self, info: Info, place_id: uuid.UUID, photo_id: uuid.UUID | None) -> GQLPlace:
+        """Choose a Place's Cover Photo, or go back to the automatic one with null (Moderators only)."""
+        user = _require_user(info)
+        try:
+            await _moderator_service(info).set_cover_photo(user["user_id"], place_id, photo_id)
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(str(exc)) from exc
+        place = await PlaceService(PlaceRepository(info.context["db"])).get_place(place_id, user["user_id"])
+        if place is None:
+            raise GraphQLError("Place not found")
+        return _gql_place(place)
+
+    @strawberry.mutation
     async def set_parent_place(
         self,
         info: Info,
         place_id: uuid.UUID,
         parent_place_id: uuid.UUID | None,
     ) -> GQLPlace:
-        """Move a place into a Parent Place, or to the top level with null (Discoverer only)."""
+        """Move a place into a Parent Place, or to the top level with null (its Discoverer or a Moderator)."""
         user = _require_user(info)
-        service = PlaceService(PlaceRepository(info.context["db"]))
+        service = PlaceService(PlaceRepository(info.context["db"]), UserRepository(info.context["db"]))
         try:
             place = await service.set_parent_place(place_id, parent_place_id, user_id=user["user_id"])
         except ValueError as exc:

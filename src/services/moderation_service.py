@@ -9,6 +9,7 @@ aggregates are refreshed, the Discoverer is notified, and live events fire.
 import logging
 import uuid
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from src.models.enums import ModerationStatus, NotificationKind
 from src.models.notifications import Notification
@@ -20,6 +21,9 @@ from src.repositories.place_repository import PlaceRepository
 from src.repositories.review_repository import ReviewRepository
 from src.schemas.places import compute_safety_label
 from src.schemas.reviews import ReviewOut
+
+if TYPE_CHECKING:
+    from src.services.photo_service import PhotoService
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +53,9 @@ class ModerationService:
         notification_repo: NotificationRepository,
         events: EventsRepository | None = None,
         checker: ContentChecker | None = None,
+        review_photos: "PhotoService | None" = None,
     ) -> None:
+        self._review_photos = review_photos  # a Review's Photos follow it in and out of public view
         self._reviews = review_repo
         self._places = place_repo
         self._notifications = notification_repo
@@ -115,11 +121,14 @@ class ModerationService:
             review.first_approved_at = datetime.utcnow()
         await self._reviews.set_moderation(review, ModerationStatus.APPROVED, None, commit=False)
         await self._places.refresh_aggregates([place.id], commit=False)
+        if self._review_photos is not None:
+            await self._review_photos.mark_review_files_due(review.id)
         if first_time and discoverer_id and discoverer_id != review.author_id:
             await self._notifications.create(
                 Notification(user_id=discoverer_id, place_id=place.id, review_id=review.id), commit=False
             )
         await self._reviews.commit()
+        await self._sync_photo_files(review)
 
         await self._publish_events(review, discoverer_id if first_time else None, old_label)
 
@@ -133,12 +142,19 @@ class ModerationService:
         old_label = compute_safety_label(place.average_safety_score, place.safety_rating_count) if place else None
         await self._reviews.set_moderation(review, ModerationStatus.NEEDS_REVIEW, reason, commit=False)
         await self._places.refresh_aggregates([review.place_id], commit=False)
+        if self._review_photos is not None:
+            await self._review_photos.mark_review_files_due(review.id)
         await self._reviews.commit()
+        await self._sync_photo_files(review)
         await self._publish_events(review, None, old_label)
 
     async def reject(self, review: Review, reason: str | None) -> None:
-        """Hide a Review for good and tell its author why (status and notification in one transaction)."""
+        """Hide a Review for good and tell its author why (status and notification in one transaction).
+
+        Its Photos are Rejected with it (no notification of their own) and their files deleted.
+        """
         await self._reviews.set_moderation(review, ModerationStatus.REJECTED, reason, commit=False)
+        never_cleaned = await self._review_photos.reject_review_photos(review.id) if self._review_photos else []
         if review.author_id is not None:
             await self._notifications.create(
                 Notification(
@@ -151,6 +167,14 @@ class ModerationService:
                 commit=False,
             )
         await self._reviews.commit()
+        await self._sync_photo_files(review)
+        if self._review_photos is not None:
+            await self._review_photos.delete_originals(never_cleaned)
+
+    async def _sync_photo_files(self, review: Review) -> None:
+        """After a decision commits, move the Review's Photos' files to match (failures wait for the sweeper)."""
+        if self._review_photos is not None:
+            await self._review_photos.sync_files(review_id=review.id)
 
     async def _publish_events(self, review: Review, discoverer_id: uuid.UUID | None, old_label) -> None:
         """Emit live events for GraphQL subscriptions (best-effort; see EventsRepository)."""

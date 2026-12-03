@@ -49,6 +49,14 @@ class Place(Base):
 
     # PostGIS POINT(lng lat), SRID 4326 (WGS84)
     location: Mapped[Any] = mapped_column(Geometry("POINT", srid=4326), nullable=False)
+    # The Cover Photo a Moderator chose; while it isn't visible the automatic rule applies.
+    cover_photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("photos.id", ondelete="SET NULL", use_alter=True, name="fk_places_cover_photo_id"),
+        nullable=True,
+    )
+    # A large Place's outline, set by Moderators (GLOSSARY.md: Boundary); suggests Parent Places.
+    boundary: Mapped[Any | None] = mapped_column(Geometry("POLYGON", srid=4326), nullable=True)
 
     # Convenience scalar columns for non-spatial queries / display
     address: Mapped[str | None] = mapped_column(String, nullable=True)

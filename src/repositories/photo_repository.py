@@ -6,8 +6,9 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, PhotoFiles
 from src.models.photos import Photo
+from src.models.places import Place
 from src.models.reviews import Review
 
 
@@ -57,6 +58,7 @@ class PhotoRepository:
         photo.moderation_reason = reason
         photo.next_check_at = None
         photo.checking_until = None
+        photo.files_due = True  # where its files belong may have changed
         if commit:
             await self.db.commit()
         else:
@@ -76,6 +78,56 @@ class PhotoRepository:
             .execution_options(populate_existing=True)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def lock_not_rejected_on_review(self, review_id: uuid.UUID) -> list[Photo]:
+        """A Review's Photos that aren't Rejected yet, locked until the transaction ends."""
+        stmt = (
+            select(Photo)
+            .where(Photo.review_id == review_id, Photo.moderation_status != ModerationStatus.REJECTED)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def mark_review_files_due(self, review_id: uuid.UUID) -> None:
+        """Note (in the current transaction) that a Review's Photos' files may need to move: its status changed."""
+        await self.db.execute(
+            # Every Photo not yet Rejected, even one still being processed: the UPDATE waits on its row
+            # lock, so a Photo committed just after this decision is marked again rather than missed.
+            update(Photo)
+            .where(Photo.review_id == review_id, Photo.moderation_status != ModerationStatus.REJECTED)
+            .values(files_due=True)
+        )
+
+    async def files_due(
+        self, limit: int, review_id: uuid.UUID | None = None, photo_id: uuid.UUID | None = None
+    ) -> list[uuid.UUID]:
+        """Photos whose files may be in the wrong place (optionally only one Review's, or one Photo)."""
+        stmt = select(Photo.id).where(Photo.files_due.is_(True))
+        if review_id is not None:
+            stmt = stmt.where(Photo.review_id == review_id)
+        if photo_id is not None:
+            stmt = stmt.where(Photo.id == photo_id)
+        # Random order: Photos whose moves keep failing can't starve the rest of a sweep.
+        return list((await self.db.execute(stmt.order_by(func.random()).limit(limit))).scalars().all())
+
+    async def lock_files_due(self, photo_id: uuid.UUID) -> tuple[Photo, ModerationStatus] | None:
+        """A Photo still due for a files move, and its Review's status, locked (None if another worker has it)."""
+        stmt = (
+            select(Photo, Review.moderation_status)
+            .join(Review, Review.id == Photo.review_id)
+            .where(Photo.id == photo_id, Photo.files_due.is_(True))
+            .with_for_update(of=Photo, skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        row = (await self.db.execute(stmt)).one_or_none()
+        return (row[0], row[1]) if row else None
+
+    async def files_moved(self, photo: Photo, files_at: PhotoFiles) -> None:
+        """Record where a Photo's files now are, and commit."""
+        photo.files_at = files_at
+        photo.files_due = False
+        await self.db.commit()
 
     async def get_for_update(self, photo_id: uuid.UUID) -> Photo | None:
         """A Photo, locked until the transaction ends (so concurrent decisions take turns)."""
@@ -178,10 +230,15 @@ class PhotoRepository:
         return galleries
 
     async def covers_of(self, place_ids: list[uuid.UUID]) -> dict[uuid.UUID, Photo]:
-        """Each Place's cover: its visible Photo from the highest-voted Review, newest first on ties; one query."""
+        """Each Place's cover, in one query.
+
+        The visible Photo a Moderator chose; otherwise the visible Photo from the highest-voted Review,
+        newest first on ties.
+        """
         rows = await self.db.execute(
             select(Photo)
             .join(Review, Review.id == Photo.review_id)
+            .join(Place, Place.id == Photo.place_id)
             .where(
                 Photo.place_id.in_(place_ids),
                 Photo.moderation_status == ModerationStatus.APPROVED,
@@ -189,6 +246,7 @@ class PhotoRepository:
             )
             .order_by(
                 Photo.place_id,
+                (Photo.id == Place.cover_photo_id).is_(True).desc(),
                 (Review.upvote_count - Review.downvote_count).desc(),
                 Photo.created_at.desc(),
             )

@@ -56,6 +56,7 @@ async def check_review(review_id: str, now: str | None = None) -> None:
             NotificationRepository(db),
             EventsRepository(valkey),
             src.moderation.get_checker(),
+            review_photos=PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()),
         )
         await service.check_review(uuid.UUID(review_id), _now(now))
 
@@ -93,6 +94,13 @@ async def discard_abandoned_uploads(now: str | None = None) -> int:
         return await PhotoService(
             PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()
         ).discard_abandoned(_now(now))
+
+
+@broker.task(task_name="sync_photo_files", schedule=[{"cron": "* * * * *"}])
+async def sync_photo_files() -> int:
+    """Retry Photo file moves that failed (files public only while a Photo and its Review are Approved)."""
+    async with AsyncSessionLocal() as db:
+        return await PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()).sync_files()
 
 
 @broker.task(task_name="sweep_pending_reviews", schedule=[{"cron": "* * * * *"}])

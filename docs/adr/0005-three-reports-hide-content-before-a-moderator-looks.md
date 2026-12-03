@@ -12,4 +12,4 @@ The cost is that three accounts can take down an honest negative Review, which i
 
 ## Consequences
 
-Hidden Photos keep their cleaned files privately under `hidden/` in the incoming bucket, so a restore needs no re-processing; that bucket's lifecycle rule must cover only `incoming/` (docs/deployment.md). If Report brigading appears, the threshold (`HIDE_AT_REPORTS`) or per-account limits are the levers. Until slice 6b, hiding or rejecting a Review does not touch its Photos: their public files stay up (the gap ADR 0004 records).
+Hidden Photos keep their cleaned files privately under `hidden/` in the incoming bucket, so a restore needs no re-processing; that bucket's lifecycle rule must cover only `incoming/` (docs/deployment.md). If Report brigading appears, the threshold (`HIDE_AT_REPORTS`) or per-account limits are the levers. A Review's Photos follow it: hiding the Review hides their files, restoring brings them back, rejecting it rejects them.

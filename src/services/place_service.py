@@ -6,11 +6,12 @@ from datetime import date
 from typing import cast
 
 from geoalchemy2.shape import from_shape
-from shapely.geometry import Point
+from shapely.geometry import Point, Polygon
 
 from src.models.enums import Aspect, PlaceKind
 from src.models.places import Place
 from src.repositories.place_repository import PlaceNameTakenError, PlaceRepository
+from src.repositories.user_repository import UserRepository
 from src.schemas.places import (
     CreatePlaceInput,
     PlaceListItem,
@@ -18,13 +19,15 @@ from src.schemas.places import (
     compute_safety_label,
     summarise_aspects,
 )
+from src.services.moderator_service import is_moderator, require_moderator
 
 
 class PlaceService:
     """Handles place creation and spatial discovery queries."""
 
-    def __init__(self, place_repo: PlaceRepository) -> None:
+    def __init__(self, place_repo: PlaceRepository, user_repo: UserRepository | None = None) -> None:
         self._places = place_repo
+        self._users = user_repo
 
     async def create_place(self, data: CreatePlaceInput, created_by_id: uuid.UUID) -> PlaceOut:
         """Add a new place to the map, optionally inside a Parent Place.
@@ -101,6 +104,24 @@ class PlaceService:
         places = await self._places.possible_duplicates(name, lat, lng, parent_place_id)
         return [self._to_list_item(p) for p in places]
 
+    async def set_boundary(
+        self, place_id: uuid.UUID, points: Sequence[tuple[float, float]] | None, user_id: uuid.UUID
+    ) -> PlaceOut:
+        """Set a Place's Boundary from (lat, lng) points (it closes itself), or remove it with None. Moderators only."""
+        if self._users is None:
+            raise RuntimeError("setting Boundaries needs a UserRepository")
+        await require_moderator(self._users, user_id)
+        place = await self._places.get_by_id(place_id)
+        if place is None:
+            raise ValueError("Place not found")
+        boundary = None if points is None else from_shape(_area(points), srid=4326)
+        await self._places.set_boundary(place_id, boundary)
+        return self._to_place_out(place, current_user_id=user_id)
+
+    async def suggested_parent_places(self, lat: float, lng: float) -> list[PlaceListItem]:
+        """Places whose Boundary contains (lat, lng), innermost first (GLOSSARY.md: Boundary)."""
+        return [self._to_list_item(p) for p in await self._places.enclosing_boundaries(lat, lng)]
+
     async def set_parent_place(
         self,
         place_id: uuid.UUID,
@@ -109,15 +130,15 @@ class PlaceService:
     ) -> PlaceOut:
         """Move a place into a Parent Place, or to the top level when None.
 
-        Only the place's Discoverer may move it (Moderators will too, later).
-        Raises ValueError if either place is missing, the user isn't the
-        Discoverer, or the move would put the place inside itself.
+        Only the place's Discoverer or a Moderator may move it.
+        Raises ValueError if either place is missing, the user may not move it,
+        or the move would put the place inside itself.
         """
         place = await self._places.get_by_id(place_id)
         if place is None:
             raise ValueError("Place not found")
-        if place.created_by_id != user_id:
-            raise ValueError("Only the place's Discoverer can move it")
+        if place.created_by_id != user_id and not (self._users and await is_moderator(self._users, user_id)):
+            raise ValueError("Only the place's Discoverer or a Moderator can move it")
         if parent_place_id is not None:
             await self._places.lock_place_tree()
             problem = None
@@ -227,3 +248,13 @@ class PlaceService:
             last_review_at=place.last_review_at,
             is_discovered_by_me=(current_user_id is not None and place.created_by_id == current_user_id),
         )
+
+
+def _area(points: Sequence[tuple[float, float]]) -> Polygon:
+    """A Boundary polygon from (lat, lng) points; raises ValueError unless it encloses a real area."""
+    if any(not (-90 <= lat <= 90 and -180 <= lng <= 180) for lat, lng in points):
+        raise ValueError("Boundary points need a latitude from -90 to 90 and a longitude from -180 to 180")
+    outline = Polygon([(lng, lat) for lat, lng in points]) if len(points) >= 3 else None
+    if outline is None or not outline.is_valid or outline.area == 0:
+        raise ValueError("A Boundary needs at least 3 points, and its edges must not cross")
+    return outline

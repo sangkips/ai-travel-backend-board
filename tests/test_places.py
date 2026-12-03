@@ -4,7 +4,7 @@ import asyncio
 
 import httpx
 
-from tests.gql import create_place, data, gql, review, sign_up
+from tests.gql import create_place, data, gql, review, sign_up, sign_up_moderator
 
 
 async def test_a_place_has_a_kind(client: httpx.AsyncClient):
@@ -92,7 +92,17 @@ async def test_the_discoverer_can_move_a_place_into_or_out_of_a_parent(client: h
     assert body["data"]["setParentPlace"]["parentPlace"] is None
 
 
-async def test_only_the_discoverer_can_move_a_place(client: httpx.AsyncClient):
+async def test_a_moderator_can_move_any_place(client: httpx.AsyncClient):
+    discoverer = await sign_up(client)
+    mara = await create_place(client, discoverer, kind="PARK_RESERVE")
+    camp = await create_place(client, discoverer, kind="CAMP_LODGE")
+
+    body = await _move(client, await sign_up_moderator(client), camp, mara)
+
+    assert body["data"]["setParentPlace"]["parentPlace"]["id"] == mara
+
+
+async def test_only_the_discoverer_or_a_moderator_can_move_a_place(client: httpx.AsyncClient):
     discoverer = await sign_up(client)
     mara = await create_place(client, discoverer, kind="PARK_RESERVE")
     camp = await create_place(client, discoverer, kind="CAMP_LODGE")
