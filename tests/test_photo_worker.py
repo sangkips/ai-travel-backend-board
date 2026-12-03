@@ -387,3 +387,21 @@ async def test_a_small_photos_thumbnail_is_not_enlarged(client: httpx.AsyncClien
         thumb = (await anyone.get(d["myReviews"][0]["photos"][0]["thumbnailUrl"])).raise_for_status().content
 
     assert size_of(thumb) == (160, 120)
+
+
+async def test_a_photo_whose_files_cannot_be_stored_for_a_day_goes_to_a_moderator(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.repositories.photo_storage_repository import PhotoStorageRepository
+
+    author, review_id = await _reviewer(client)
+
+    async def storage_outage(self, *args, **kwargs):
+        raise ConnectionError("object storage unreachable")
+
+    monkeypatch.setattr(PhotoStorageRepository, "publish", storage_outage)
+    photo = await upload_photo(client, author, review_id, jpeg_with_location())
+
+    await process_photo(photo["id"], _later(hours=25))
+
+    assert (await _status(client, author, photo["id"]))["moderationStatus"] == "NEEDS_REVIEW"

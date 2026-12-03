@@ -8,12 +8,12 @@ Approved. Its files live in object storage under keys derived from its id
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.database import Base
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, PhotoFiles
 
 
 class Photo(Base):
@@ -47,4 +47,10 @@ class Photo(Base):
     checking_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # lease held by a running job
     # Set once its cleaned files first went public; hidden Photos keep them privately under hidden/.
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Where its cleaned files are, and whether that may no longer match where they belong (public only
+    # while it and its Review are Approved). Decisions set files_due; PhotoService.sync_files moves them.
+    files_at: Mapped[PhotoFiles] = mapped_column(
+        Enum(PhotoFiles, name="photo_files"), default=PhotoFiles.NONE, server_default="NONE", nullable=False
+    )
+    files_due: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)

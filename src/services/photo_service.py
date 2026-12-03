@@ -5,7 +5,8 @@ Flow:
      client PUTs the original straight to object storage.
   2. confirmPhotoUpload queues ``process_photo`` on the worker.
   3. The worker strips EXIF, makes a thumbnail, runs the Automated Check on
-     the cleaned image, publishes it if Approved, and deletes the original.
+     the cleaned image, keeps it privately if Approved, and deletes the original;
+  4. its files go public only while it and its Review are Approved (``sync_files``).
 """
 
 import asyncio
@@ -13,13 +14,13 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from src.models.enums import ModerationStatus, NotificationKind
+from src.models.enums import ModerationStatus, NotificationKind, PhotoFiles
 from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
-from src.repositories.photo_storage_repository import PhotoStorageRepository
+from src.repositories.photo_storage_repository import PhotoStorageRepository, UploadMissingError
 from src.repositories.review_repository import ReviewRepository
 from src.schemas.photos import PhotoOut, PhotoUpload
 from src.services.moderation_service import CHECK_LEASE, GAVE_UP_REASON, next_attempt_at
@@ -38,6 +39,7 @@ MAX_PHOTOS_PER_REVIEW = 10
 # R2 can't cap an upload's size in its presigned URL, so the cap is enforced once it has landed.
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 TOO_BIG = "Photos can be at most 10 MB"
+REVIEW_REJECTED = "Its Review was rejected"
 
 
 async def read_and_clean(storage: PhotoStorageRepository, photo_id: uuid.UUID) -> CleanedPhoto:
@@ -115,27 +117,49 @@ class PhotoService:
         return PhotoOut.from_photo(await self._photos.refresh(photo))
 
     async def process(self, photo_id: uuid.UUID, now: datetime) -> None:
-        """Clean an uploaded Photo, run the Automated Check, and publish it if Approved.
+        """Clean an uploaded Photo, run the Automated Check, and keep it (privately) if Approved.
 
         If any step fails the Photo stays Pending with a retry scheduled, until
-        ``GIVE_UP_AFTER`` has passed; then it Needs Review.
+        ``GIVE_UP_AFTER`` has passed; then it Needs Review. The verdict is kept only
+        if the Photo is still Pending (its Review may have been Rejected meanwhile).
+        Approved files land under hidden/; ``sync_files`` makes them public once
+        the Photo and its Review are both Approved.
         """
         photo = await self._photos.claim_for_check(photo_id, now, CHECK_LEASE)
         if photo is None:
             return
         assert self._checker is not None, "processing Photos needs a ContentChecker"
         try:
-            verdict = await self._screen_and_publish(photo)
+            verdict, cleaned = await self._screen(photo)
+            applied = await self._apply_verdict(photo_id, verdict, cleaned, now)
         except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
             if not isinstance(exc, CheckUnavailableError):
-                logger.exception("Processing failed unexpectedly for photo %s", photo.id)
-            await self._record_failure(photo, now)
+                logger.exception("Processing failed unexpectedly for photo %s", photo_id)
+            await self._photos.rollback()
+            await self._record_failure_if_pending(photo_id, now)
             return
-        if verdict.outcome is ModerationStatus.APPROVED:
+        if not applied:
+            return
+        await self.sync_files(photo_id=photo_id)
+        if verdict.outcome is not ModerationStatus.NEEDS_REVIEW:  # a Moderator will need the (private) original
+            await self.delete_originals([photo_id])
+
+    async def _apply_verdict(
+        self, photo_id: uuid.UUID, verdict: Verdict, cleaned: CleanedPhoto | None, now: datetime
+    ) -> bool:
+        """Record the verdict (and keep Approved files privately) if the Photo is still Pending; commits."""
+        photo = await self._photos.get_for_update(photo_id)
+        if photo is None or photo.moderation_status is not ModerationStatus.PENDING:
+            await self._photos.rollback()  # decided while we checked (e.g. its Review was Rejected)
+            return False
+        if verdict.outcome is ModerationStatus.APPROVED and cleaned is not None:
+            await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type, hidden=True)
             photo.published_at = now
+            photo.files_at = PhotoFiles.HIDDEN
         await self._photos.set_moderation(photo, verdict.outcome, verdict.reason, commit=False)
         if verdict.outcome is ModerationStatus.REJECTED and photo.author_id is not None:
-            assert self._notifications is not None, "processing Photos needs a NotificationRepository"
+            if self._notifications is None:
+                raise RuntimeError("processing Photos needs a NotificationRepository")
             await self._notifications.create(  # committed with the verdict
                 Notification(
                     user_id=photo.author_id,
@@ -148,23 +172,24 @@ class PhotoService:
                 commit=False,
             )
         await self._photos.commit()
-        if verdict.outcome is not ModerationStatus.NEEDS_REVIEW:  # a Moderator will need the (private) original
-            try:
-                await self._storage.delete_upload(photo.id)
-            except Exception:  # noqa: BLE001 -- the Photo is decided; a stray original is left to the bucket's lifecycle rule
-                logger.exception("Could not delete the original of photo %s", photo.id)
+        return True
 
-    async def _screen_and_publish(self, photo: Photo) -> Verdict:
-        """Clean the upload and run the Automated Check, publishing the cleaned files if Approved."""
+    async def _record_failure_if_pending(self, photo_id: uuid.UUID, now: datetime) -> None:
+        """Schedule a retry (or hand over after 24h), unless the Photo was decided meanwhile."""
+        photo = await self._photos.get_for_update(photo_id)
+        if photo is None or photo.moderation_status is not ModerationStatus.PENDING:
+            await self._photos.commit()  # nothing to record; releases the lock
+            return
+        await self._record_failure(photo, now)
+
+    async def _screen(self, photo: Photo) -> tuple[Verdict, CleanedPhoto | None]:
+        """Clean the upload and run the Automated Check on it."""
         assert self._checker is not None
         try:
             cleaned = await read_and_clean(self._storage, photo.id)
         except UnusableImageError as exc:
-            return Verdict(ModerationStatus.REJECTED, exc.reason)
-        verdict = await self._checker.check_photo(cleaned.for_check, "image/jpeg")
-        if verdict.outcome is ModerationStatus.APPROVED:
-            await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type)
-        return verdict
+            return Verdict(ModerationStatus.REJECTED, exc.reason), None
+        return await self._checker.check_photo(cleaned.for_check, "image/jpeg"), cleaned
 
     async def _record_failure(self, photo: Photo, now: datetime) -> None:
         retry_at = next_attempt_at(photo.created_at, photo.check_attempts + 1, now)
@@ -172,6 +197,60 @@ class PhotoService:
             await self._photos.set_moderation(photo, ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
         else:
             await self._photos.schedule_retry(photo, photo.check_attempts + 1, retry_at)
+
+    async def reject_review_photos(self, review_id: uuid.UUID) -> list[uuid.UUID]:
+        """Reject a Rejected Review's Photos, in the caller's transaction.
+
+        Returns the ids of those never cleaned, whose originals ``delete_originals`` should remove after commit.
+        """
+        never_cleaned = []
+        for photo in await self._photos.lock_not_rejected_on_review(review_id):
+            await self._photos.set_moderation(photo, ModerationStatus.REJECTED, REVIEW_REJECTED, commit=False)
+            if photo.published_at is None:
+                never_cleaned.append(photo.id)
+        return never_cleaned
+
+    async def mark_review_files_due(self, review_id: uuid.UUID) -> None:
+        """Note, in the caller's transaction, that a Review's status changed, so its Photos' files may move."""
+        await self._photos.mark_review_files_due(review_id)
+
+    async def delete_originals(self, photo_ids: list[uuid.UUID]) -> None:
+        """Delete uploaded originals (they carry EXIF); best effort, the bucket's lifecycle rule is the backstop."""
+        for photo_id in photo_ids:
+            try:
+                await self._storage.delete_upload(photo_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("Could not delete the original of photo %s", photo_id)
+
+    async def sync_files(
+        self, limit: int = 100, review_id: uuid.UUID | None = None, photo_id: uuid.UUID | None = None
+    ) -> int:
+        """Move due Photos' files to where they belong, one Photo per transaction; returns how many moved.
+
+        A Photo's files are public only while it and its Review are Approved, hidden while it may still
+        be, and deleted once it is Rejected. A failed move stays due for the next sweep.
+        """
+        moved = 0
+        for due_id in await self._photos.files_due(limit, review_id=review_id, photo_id=photo_id):
+            locked = await self._photos.lock_files_due(due_id)
+            if locked is None:
+                continue  # another worker has it, or it's done
+            photo, review_status = locked
+            target = files_belong(photo, review_status)
+            try:
+                if target is not photo.files_at:
+                    await self._storage.move_files(photo.id, target)
+            except UploadMissingError:
+                logger.warning("Files of photo %s are missing; recording it has none", photo.id)
+                target = PhotoFiles.NONE
+            except Exception:  # noqa: BLE001 -- stays due; the sweeper retries
+                logger.exception("Could not move the files of photo %s", photo.id)
+                # Nothing changed: commit just releases the lock (a rollback would expire the caller's objects).
+                await self._photos.commit()
+                continue
+            await self._photos.files_moved(photo, target)
+            moved += 1
+        return moved
 
     async def due_for_check(self, now: datetime, limit: int = 100) -> list[uuid.UUID]:
         """Pending Photos whose check is due."""
@@ -199,3 +278,12 @@ class PhotoService:
         if photo_ids:
             await self._storage.delete_uploads(photo_ids)
         return len(photo_ids)
+
+
+def files_belong(photo: Photo, review_status: ModerationStatus) -> PhotoFiles:
+    """Where a Photo's cleaned files belong, given its and its Review's Moderation Status."""
+    if photo.moderation_status is ModerationStatus.REJECTED or photo.published_at is None:
+        return PhotoFiles.NONE
+    if photo.moderation_status is ModerationStatus.APPROVED and review_status is ModerationStatus.APPROVED:
+        return PhotoFiles.PUBLIC
+    return PhotoFiles.HIDDEN

@@ -5,12 +5,13 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from src.models.enums import ModerationStatus, ModeratorDecision, NotificationKind, ReportReason
+from src.models.enums import ModerationStatus, ModeratorDecision, NotificationKind, PhotoFiles, ReportReason
 from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository, UploadMissingError
+from src.repositories.place_repository import PlaceRepository
 from src.repositories.report_repository import ReportRepository
 from src.repositories.review_repository import ReviewRepository
 from src.repositories.user_repository import UserRepository
@@ -18,7 +19,7 @@ from src.schemas.photos import PhotoOut
 from src.schemas.reviews import ReviewOut
 from src.services.moderation_service import ModerationService
 from src.services.photo_images import UnusableImageError
-from src.services.photo_service import read_and_clean
+from src.services.photo_service import PhotoService, read_and_clean
 
 NOT_A_MODERATOR = "Only Moderators can do that"
 OWN_CONTENT = "Another Moderator must decide on your own content"
@@ -63,8 +64,10 @@ class ModeratorService:
         photos: PhotoRepository,
         storage: PhotoStorageRepository,
         notifications: NotificationRepository,
+        places: PlaceRepository | None = None,
     ) -> None:
         self._notifications = notifications
+        self._places = places
         self._users = users
         self._reviews = reviews
         self._reports = reports
@@ -85,7 +88,7 @@ class ModeratorService:
                 QueuedPhoto(
                     PhotoOut.from_photo(p),
                     photo_reasons.get(p.id, []),
-                    self._storage.moderator_view_url(p.id, published=p.published_at is not None),
+                    self._storage.moderator_view_url(p.id, p.files_at),
                 )
                 for p in photos
             ],
@@ -141,21 +144,19 @@ class ModeratorService:
                 commit=False,
             )
         await self._photos.commit()
-        try:  # the decision stands; a stray private file is left to the bucket's lifecycle rule
-            if photo.published_at is None:
-                await self._storage.delete_upload(photo.id)  # the original, with its EXIF
-            else:
-                await self._storage.delete_hidden(photo.id)
-        except Exception:  # noqa: BLE001
-            logger.exception("Could not delete the private files of photo %s", photo.id)
+        files = self._photo_files()
+        await files.sync_files(photo_id=photo.id)  # deletes its cleaned files, if any
+        if photo.published_at is None:
+            await files.delete_originals([photo.id])  # the original, with its EXIF
         return PhotoOut.from_photo(photo)
 
     async def _publish(self, photo: Photo) -> PhotoOut:
-        """Make an approved Photo public: restore its hidden files, or clean and publish its original."""
-        never_published = photo.published_at is None
-        await self._photos.set_moderation(photo, ModerationStatus.APPROVED, None, commit=False)
-        # Files first: if storage fails, nothing is committed and the Moderator can try again.
-        if never_published:
+        """Approve a Photo: clean its original if it was never cleaned, then let its files follow its Review.
+
+        Its files go public only while its Review is Approved; otherwise they wait privately under hidden/.
+        """
+        never_cleaned = photo.published_at is None
+        if never_cleaned:
             try:
                 cleaned = await read_and_clean(self._storage, photo.id)
             except UnusableImageError as exc:
@@ -164,23 +165,33 @@ class ModeratorService:
             except UploadMissingError as exc:
                 await self._photos.rollback()
                 raise ValueError("The uploaded original is gone, so this Photo can only be rejected") from exc
-            await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type)
+            await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type, hidden=True)
             photo.published_at = datetime.utcnow()
-        else:
-            await self._storage.restore(photo.id)
+            photo.files_at = PhotoFiles.HIDDEN
+        await self._photos.set_moderation(photo, ModerationStatus.APPROVED, None, commit=False)
         await self._photos.commit()
-        if never_published:
-            try:  # the original still carries its EXIF; the bucket's lifecycle rule is the backstop
-                await self._storage.delete_upload(photo.id)
-            except Exception:  # noqa: BLE001
-                logger.exception("Could not delete the original of photo %s", photo.id)
+        files = self._photo_files()
+        await files.sync_files(photo_id=photo.id)
+        if never_cleaned:
+            await files.delete_originals([photo.id])
         return PhotoOut.from_photo(photo)
 
+    def _photo_files(self) -> PhotoService:
+        return PhotoService(self._photos, self._reviews, self._storage)
+
+    async def set_cover_photo(self, moderator_id: uuid.UUID, place_id: uuid.UUID, photo_id: uuid.UUID | None) -> None:
+        """Choose one of a Place's Photos as its Cover, or go back to the automatic one with None."""
+        await self._require_moderator(moderator_id)
+        if self._places is None:
+            raise RuntimeError("choosing Cover Photos needs a PlaceRepository")
+        if photo_id is not None:
+            photo = await self._photos.get_by_id(photo_id)
+            if photo is None or photo.place_id != place_id:
+                raise ValueError(f"Photo {photo_id} isn't a Photo of this Place")
+        await self._places.set_cover_photo(place_id, photo_id)
+
     async def _require_moderator(self, user_id: uuid.UUID) -> None:
-        """Raise unless ``user_id`` is a Moderator (checked in the DB: tokens don't carry permissions)."""
-        user = await self._users.get_by_id(user_id)
-        if user is None or not user.is_moderator:
-            raise PermissionError(NOT_A_MODERATOR)
+        await require_moderator(self._users, user_id)
 
 
 def _required_reason(decision: ModeratorDecision, reason: str | None) -> str | None:
@@ -189,3 +200,15 @@ def _required_reason(decision: ModeratorDecision, reason: str | None) -> str | N
     if decision is ModeratorDecision.REJECT and reason is None:
         raise ValueError("Give a reason: the author is told why")
     return reason
+
+
+async def require_moderator(users: UserRepository, user_id: uuid.UUID) -> None:
+    """Raise PermissionError unless ``user_id`` is a Moderator (checked in the DB: tokens don't carry permissions)."""
+    if not await is_moderator(users, user_id):
+        raise PermissionError(NOT_A_MODERATOR)
+
+
+async def is_moderator(users: UserRepository, user_id: uuid.UUID) -> bool:
+    """Whether ``user_id`` holds the Moderator permission."""
+    user = await users.get_by_id(user_id)
+    return user is not None and user.is_moderator

@@ -14,6 +14,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from src.models.enums import PhotoFiles
 from src.settings import settings
 
 UPLOAD_URL_LIFETIME_SECONDS = 15 * 60
@@ -125,25 +126,42 @@ class PhotoStorageRepository:
                 Delete={"Objects": keys[start : start + 1000], "Quiet": True},
             )
 
-    async def publish(self, photo_id: uuid.UUID, full: bytes, thumbnail: bytes, content_type: str) -> None:
-        """Put a cleaned Photo and its thumbnail in the public bucket."""
+    async def publish(
+        self, photo_id: uuid.UUID, full: bytes, thumbnail: bytes, content_type: str, hidden: bool = False
+    ) -> None:
+        """Put a cleaned Photo and its thumbnail in the public bucket (or, ``hidden``, privately under hidden/)."""
+        bucket, prefix = (
+            (settings.PHOTO_INCOMING_BUCKET, HIDDEN_PREFIX) if hidden else (settings.PHOTO_PUBLIC_BUCKET, "")
+        )
         for key, body in ((_full_key(photo_id), full), (_thumbnail_key(photo_id), thumbnail)):
             await asyncio.to_thread(
                 self._s3.put_object,
-                Bucket=settings.PHOTO_PUBLIC_BUCKET,
-                Key=key,
+                Bucket=bucket,
+                Key=prefix + key,
                 Body=body,
                 ContentType=content_type,
             )
 
-    def moderator_view_url(self, photo_id: uuid.UUID, published: bool) -> str:
-        """A short-lived link for a Moderator: a hidden Photo's cleaned file, or a never-published original."""
-        key = HIDDEN_PREFIX + _full_key(photo_id) if published else _incoming_key(photo_id)
+    def moderator_view_url(self, photo_id: uuid.UUID, files_at: PhotoFiles) -> str:
+        """A short-lived link for a Moderator: the Photo's cleaned file, or its original if it has none yet."""
+        if files_at is PhotoFiles.PUBLIC:
+            return public_url(photo_id)
+        key = HIDDEN_PREFIX + _full_key(photo_id) if files_at is PhotoFiles.HIDDEN else _incoming_key(photo_id)
         return self._s3.generate_presigned_url(
             "get_object",
             Params={"Bucket": settings.PHOTO_INCOMING_BUCKET, "Key": key},
             ExpiresIn=VIEW_URL_LIFETIME_SECONDS,
         )
+
+    async def move_files(self, photo_id: uuid.UUID, to: PhotoFiles) -> None:
+        """Put a Photo's cleaned files where they belong: public, hidden, or nowhere (all safe to repeat)."""
+        if to is PhotoFiles.PUBLIC:
+            await self.restore(photo_id)
+        elif to is PhotoFiles.HIDDEN:
+            await self.hide(photo_id)
+        else:
+            await self.unpublish(photo_id)
+            await self.delete_hidden(photo_id)
 
     async def hide(self, photo_id: uuid.UUID) -> None:
         """Move a published Photo's files into the private bucket, so its public URLs stop working."""
@@ -152,6 +170,11 @@ class PhotoStorageRepository:
     async def restore(self, photo_id: uuid.UUID) -> None:
         """Move a hidden Photo's files back to the public bucket."""
         await self._move(settings.PHOTO_INCOMING_BUCKET, HIDDEN_PREFIX, settings.PHOTO_PUBLIC_BUCKET, "", photo_id)
+
+    async def unpublish(self, photo_id: uuid.UUID) -> None:
+        """Remove a Photo's files from the public bucket, if they are there."""
+        for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
+            await asyncio.to_thread(self._s3.delete_object, Bucket=settings.PHOTO_PUBLIC_BUCKET, Key=key)
 
     async def delete_hidden(self, photo_id: uuid.UUID) -> None:
         """Remove a hidden Photo's private files for good."""
@@ -167,23 +190,32 @@ class PhotoStorageRepository:
         skipped, and deleting a missing source succeeds.
         """
         for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
-            if await self._exists(from_bucket, from_prefix + key):
-                source = {"Bucket": from_bucket, "Key": from_prefix + key}
-                await asyncio.to_thread(self._s3.copy_object, CopySource=source, Bucket=to_bucket, Key=to_prefix + key)
-            elif not await self._exists(to_bucket, to_prefix + key):
+            content_type = await self._content_type(from_bucket, from_prefix + key)
+            if content_type is not None:
+                # Content-Type is set explicitly: not every S3-compatible store keeps it on a copy.
+                await asyncio.to_thread(
+                    self._s3.copy_object,
+                    CopySource={"Bucket": from_bucket, "Key": from_prefix + key},
+                    Bucket=to_bucket,
+                    Key=to_prefix + key,
+                    ContentType=content_type,
+                    MetadataDirective="REPLACE",
+                )
+            elif await self._content_type(to_bucket, to_prefix + key) is None:
                 raise UploadMissingError(photo_id)  # in neither place: nothing to move
         for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
             await asyncio.to_thread(self._s3.delete_object, Bucket=from_bucket, Key=from_prefix + key)
 
-    async def _exists(self, bucket: str, key: str) -> bool:
-        def head() -> bool:
+    async def _content_type(self, bucket: str, key: str) -> str | None:
+        """The object's Content-Type, or None if it doesn't exist."""
+
+        def head() -> str | None:
             try:
-                self._s3.head_object(Bucket=bucket, Key=key)
+                return self._s3.head_object(Bucket=bucket, Key=key).get("ContentType") or "application/octet-stream"
             except ClientError as exc:
                 if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
-                    return False
+                    return None
                 raise
-            return True
 
         return await asyncio.to_thread(head)
 

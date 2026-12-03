@@ -8,6 +8,7 @@ from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.report_repository import ReportRepository
 from src.repositories.review_repository import ReviewRepository
 from src.services.moderation_service import ModerationService
+from src.services.photo_service import PhotoService
 
 # This many Reports from different users hide a Review until a Moderator decides.
 HIDE_AT_REPORTS = 3
@@ -62,6 +63,6 @@ class ReportService:
             raise ValueError("You've already reported this Photo")
         if await self._reports.count_open_on_photo(photo.id) >= HIDE_AT_REPORTS:
             await self._photos.set_moderation(photo, ModerationStatus.NEEDS_REVIEW, HIDDEN_BY_REPORTS, commit=False)
-            # Files first: if moving them fails, nothing is committed and the Report can be retried.
-            await self._storage.hide(photo.id)
         await self._photos.commit()
+        # Then its files leave the public bucket (a failed move waits for the sweeper).
+        await PhotoService(self._photos, self._reviews, self._storage).sync_files(photo_id=photo.id)
