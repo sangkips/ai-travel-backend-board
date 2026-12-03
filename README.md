@@ -14,10 +14,11 @@ Domain terms are defined in [`GLOSSARY.md`](GLOSSARY.md); key design decisions l
 - A Parent Place lists its Child Places with a count per Safety Label; child ratings never roll up into the parent.
 - Moderation: a Review with text stays Pending (visible only to its author) until an AI Automated Check approves it; rejected ones are hidden and the author is told why, and unclear ones wait for a Moderator. Only Approved reviews are public or count toward ratings. Ratings refresh nightly so old visits age out.
 - Photos: up to 10 per Review, uploaded straight to Cloudflare R2. Location and camera details are stripped, a thumbnail is made, and the AI Automated Check screens each one before it joins the Place's gallery. Each Place shows a Cover Photo from its highest-voted Review.
+- Report a Review or Photo (spam, abusive, explicit, personal info): three Reports from different users hide it until a Moderator restores or rejects it. Moderators work through a queue of everything that Needs Review; authors are told why when something of theirs is Rejected. Make a Moderator with `make moderator email=...`.
 - Vote on Approved reviews as helpful/unhelpful; the Discoverer of a Place is notified when a review of it is approved.
 - Live GraphQL subscriptions for new reviews and Safety Label changes.
 
-Planned: Boundaries for large Places, reports and Moderators.
+Planned: Boundaries for large Places, a Moderator override of the Cover Photo, and removing public Photo files when their Review is Rejected.
 
 ## API
 

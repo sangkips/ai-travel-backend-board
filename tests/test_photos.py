@@ -351,3 +351,16 @@ async def test_an_empty_upload_is_rejected_when_confirmed(
 
     assert photo["moderationStatus"] == "REJECTED"
     assert photo["moderationReason"] == "Not a readable JPEG, PNG or WebP image"
+
+
+async def test_the_author_is_notified_when_the_automated_check_rejects_their_photo(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage
+):
+    checker.photo_outcome, checker.photo_reason = "REJECTED", "Explicit content"
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+
+    photo = await upload_photo(client, author, await review(client, author, place_id, safety=4), jpeg_with_location())
+
+    d = await data(client, "{ notifications { kind photoId reason } }", token=author)
+    assert d["notifications"] == [{"kind": "PHOTO_REJECTED", "photoId": photo["id"], "reason": "Explicit content"}]

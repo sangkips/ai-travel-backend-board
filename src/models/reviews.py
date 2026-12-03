@@ -108,6 +108,8 @@ class Review(Base):
     check_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     next_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     checking_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # lease held by a running check
+    # Set on first approval; a Review restored by a Moderator keeps it, so its Discoverer isn't told twice.
+    first_approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Net reputation signals
     upvote_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

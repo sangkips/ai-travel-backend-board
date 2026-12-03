@@ -13,15 +13,17 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, NotificationKind
+from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
+from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.review_repository import ReviewRepository
 from src.schemas.photos import PhotoOut, PhotoUpload
 from src.services.moderation_service import CHECK_LEASE, GAVE_UP_REASON, next_attempt_at
-from src.services.photo_images import UNREADABLE, UnusableImageError, clean
+from src.services.photo_images import UNREADABLE, CleanedPhoto, UnusableImageError, clean
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,14 @@ MAX_PHOTO_BYTES = 10 * 1024 * 1024
 TOO_BIG = "Photos can be at most 10 MB"
 
 
+async def read_and_clean(storage: PhotoStorageRepository, photo_id: uuid.UUID) -> CleanedPhoto:
+    """Read an uploaded original and clean it; raises UnusableImageError if it can't become a Photo."""
+    original = await storage.read_upload(photo_id, MAX_PHOTO_BYTES)
+    if len(original) > MAX_PHOTO_BYTES:  # swapped for a bigger file after it was confirmed
+        raise UnusableImageError(TOO_BIG)
+    return await asyncio.to_thread(clean, original)  # seconds of CPU: keep the loop free
+
+
 class PhotoService:
     """Moves Photos from upload to their Place's gallery."""
 
@@ -47,11 +57,13 @@ class PhotoService:
         review_repo: ReviewRepository,
         storage: PhotoStorageRepository,
         checker: ContentChecker | None = None,
+        notifications: NotificationRepository | None = None,
     ) -> None:
         self._photos = photo_repo
         self._reviews = review_repo
         self._storage = storage
         self._checker = checker
+        self._notifications = notifications
 
     async def request_upload(self, review_id: uuid.UUID, content_type: str, user_id: uuid.UUID) -> PhotoUpload:
         """Create a Pending Photo on a Review and return where to upload its bytes."""
@@ -119,7 +131,23 @@ class PhotoService:
                 logger.exception("Processing failed unexpectedly for photo %s", photo.id)
             await self._record_failure(photo, now)
             return
-        await self._photos.set_moderation(photo, verdict.outcome, verdict.reason)
+        if verdict.outcome is ModerationStatus.APPROVED:
+            photo.published_at = now
+        await self._photos.set_moderation(photo, verdict.outcome, verdict.reason, commit=False)
+        if verdict.outcome is ModerationStatus.REJECTED and photo.author_id is not None:
+            assert self._notifications is not None, "processing Photos needs a NotificationRepository"
+            await self._notifications.create(  # committed with the verdict
+                Notification(
+                    user_id=photo.author_id,
+                    place_id=photo.place_id,
+                    review_id=photo.review_id,
+                    photo_id=photo.id,
+                    kind=NotificationKind.PHOTO_REJECTED,
+                    reason=verdict.reason,
+                ),
+                commit=False,
+            )
+        await self._photos.commit()
         if verdict.outcome is not ModerationStatus.NEEDS_REVIEW:  # a Moderator will need the (private) original
             try:
                 await self._storage.delete_upload(photo.id)
@@ -129,11 +157,8 @@ class PhotoService:
     async def _screen_and_publish(self, photo: Photo) -> Verdict:
         """Clean the upload and run the Automated Check, publishing the cleaned files if Approved."""
         assert self._checker is not None
-        original = await self._storage.read_upload(photo.id, MAX_PHOTO_BYTES)
         try:
-            if len(original) > MAX_PHOTO_BYTES:  # swapped for a bigger file after it was confirmed
-                raise UnusableImageError(TOO_BIG)
-            cleaned = await asyncio.to_thread(clean, original)  # seconds of CPU: keep the loop free
+            cleaned = await read_and_clean(self._storage, photo.id)
         except UnusableImageError as exc:
             return Verdict(ModerationStatus.REJECTED, exc.reason)
         verdict = await self._checker.check_photo(cleaned.for_check, "image/jpeg")

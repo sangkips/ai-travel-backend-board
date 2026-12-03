@@ -17,6 +17,9 @@ from botocore.exceptions import ClientError
 from src.settings import settings
 
 UPLOAD_URL_LIFETIME_SECONDS = 15 * 60
+VIEW_URL_LIFETIME_SECONDS = 15 * 60
+# Hidden Photos' cleaned files wait in the private bucket under this prefix until a Moderator decides.
+HIDDEN_PREFIX = "hidden/"
 
 
 @cache
@@ -48,6 +51,10 @@ def _full_key(photo_id: uuid.UUID) -> str:
 
 def _thumbnail_key(photo_id: uuid.UUID) -> str:
     return f"thumbnails/{photo_id}"
+
+
+class UploadMissingError(LookupError):
+    """The uploaded original isn't in storage (never uploaded, deleted, or expired)."""
 
 
 class PhotoStorageRepository:
@@ -90,9 +97,14 @@ class PhotoStorageRepository:
         """
 
         def read() -> bytes:
-            obj = self._s3.get_object(
-                Bucket=settings.PHOTO_INCOMING_BUCKET, Key=_incoming_key(photo_id), Range=f"bytes=0-{max_bytes}"
-            )
+            try:
+                obj = self._s3.get_object(
+                    Bucket=settings.PHOTO_INCOMING_BUCKET, Key=_incoming_key(photo_id), Range=f"bytes=0-{max_bytes}"
+                )
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                    raise UploadMissingError(photo_id) from exc
+                raise
             return obj["Body"].read()
 
         return await asyncio.to_thread(read)
@@ -123,6 +135,57 @@ class PhotoStorageRepository:
                 Body=body,
                 ContentType=content_type,
             )
+
+    def moderator_view_url(self, photo_id: uuid.UUID, published: bool) -> str:
+        """A short-lived link for a Moderator: a hidden Photo's cleaned file, or a never-published original."""
+        key = HIDDEN_PREFIX + _full_key(photo_id) if published else _incoming_key(photo_id)
+        return self._s3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": settings.PHOTO_INCOMING_BUCKET, "Key": key},
+            ExpiresIn=VIEW_URL_LIFETIME_SECONDS,
+        )
+
+    async def hide(self, photo_id: uuid.UUID) -> None:
+        """Move a published Photo's files into the private bucket, so its public URLs stop working."""
+        await self._move(settings.PHOTO_PUBLIC_BUCKET, "", settings.PHOTO_INCOMING_BUCKET, HIDDEN_PREFIX, photo_id)
+
+    async def restore(self, photo_id: uuid.UUID) -> None:
+        """Move a hidden Photo's files back to the public bucket."""
+        await self._move(settings.PHOTO_INCOMING_BUCKET, HIDDEN_PREFIX, settings.PHOTO_PUBLIC_BUCKET, "", photo_id)
+
+    async def delete_hidden(self, photo_id: uuid.UUID) -> None:
+        """Remove a hidden Photo's private files for good."""
+        for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
+            await asyncio.to_thread(
+                self._s3.delete_object, Bucket=settings.PHOTO_INCOMING_BUCKET, Key=HIDDEN_PREFIX + key
+            )
+
+    async def _move(self, from_bucket: str, from_prefix: str, to_bucket: str, to_prefix: str, photo_id) -> None:
+        """Copy both files, then delete the sources.
+
+        Safe to repeat after a failure part-way through: a file already copied and deleted is
+        skipped, and deleting a missing source succeeds.
+        """
+        for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
+            if await self._exists(from_bucket, from_prefix + key):
+                source = {"Bucket": from_bucket, "Key": from_prefix + key}
+                await asyncio.to_thread(self._s3.copy_object, CopySource=source, Bucket=to_bucket, Key=to_prefix + key)
+            elif not await self._exists(to_bucket, to_prefix + key):
+                raise UploadMissingError(photo_id)  # in neither place: nothing to move
+        for key in (_full_key(photo_id), _thumbnail_key(photo_id)):
+            await asyncio.to_thread(self._s3.delete_object, Bucket=from_bucket, Key=from_prefix + key)
+
+    async def _exists(self, bucket: str, key: str) -> bool:
+        def head() -> bool:
+            try:
+                self._s3.head_object(Bucket=bucket, Key=key)
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                    return False
+                raise
+            return True
+
+        return await asyncio.to_thread(head)
 
 
 def public_url(photo_id: uuid.UUID) -> str:

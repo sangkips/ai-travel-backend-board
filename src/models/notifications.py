@@ -10,11 +10,12 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
+from src.models.enums import NotificationKind
 
 if TYPE_CHECKING:
     from src.models.places import Place
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
 
 class Notification(Base):
-    """An in-app alert sent to a place's creator when their place gets reviewed."""
+    """An in-app alert: a Review of your Place was published, or your Review was Rejected (and why)."""
 
     __tablename__ = "notifications"
 
@@ -47,6 +48,17 @@ class Notification(Base):
         ForeignKey("reviews.id", ondelete="CASCADE"),
         nullable=False,
     )
+
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL"), nullable=True
+    )  # set when it is about a Photo
+    kind: Mapped[NotificationKind] = mapped_column(
+        Enum(NotificationKind, name="notification_kind"),
+        default=NotificationKind.REVIEW_ON_YOUR_PLACE,
+        server_default=NotificationKind.REVIEW_ON_YOUR_PLACE.value,
+        nullable=False,
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)  # why it was Rejected
 
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True, nullable=True)

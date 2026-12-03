@@ -37,8 +37,20 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 
 - Two buckets: a private incoming bucket and a public bucket on a custom domain (`PHOTO_PUBLIC_BASE_URL`).
 - All six storage settings are required; the app won't start without them.
-- Give the incoming bucket a lifecycle rule that expires objects (for example after 30 days) so originals whose deletion failed don't pile up.
+- Give the incoming bucket a lifecycle rule that expires objects **under the `incoming/` prefix only** (for example after 30 days) so originals whose deletion failed don't pile up. Don't apply it to the whole bucket: Photos hidden by Reports wait under `hidden/` in the same bucket until a Moderator decides, however long that takes.
+- Mind Cloudflare's cache on the public bucket's domain. Hiding a Photo moves its files out of the bucket, but a copy cached at Cloudflare's edge is still served until it expires. Keep the edge cache for `photos/*` and `thumbnails/*` short (a cache rule with an edge TTL of an hour or less), or don't cache them.
 
 ## Moderation
 
 `MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)).
+
+## Moderators
+
+There is no API for granting the Moderator permission. After the first deploy, make at least one:
+
+```sh
+make moderator email=someone@example.com          # docker compose
+python -m src.commands.moderators someone@example.com   # anywhere the app's settings are loaded
+```
+
+Without a Moderator, Reported content and anything the Automated Check couldn't decide stays hidden.

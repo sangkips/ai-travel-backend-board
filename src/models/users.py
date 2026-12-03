@@ -32,6 +32,8 @@ class User(Base):
     reputation_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    # A permission, not a Reviewer Role (GLOSSARY.md: Moderator); granted only by `make moderator`.
+    is_moderator: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True

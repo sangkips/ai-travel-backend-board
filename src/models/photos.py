@@ -45,4 +45,6 @@ class Photo(Base):
     check_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     next_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     checking_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # lease held by a running job
+    # Set once its cleaned files first went public; hidden Photos keep them privately under hidden/.
+    published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)

@@ -23,6 +23,13 @@ class ReviewRepository:
         await self.db.refresh(review)
         return review
 
+    async def get_for_update(self, review_id: uuid.UUID) -> Review | None:
+        """Return a review, locking its row until the transaction ends (so concurrent changes take turns)."""
+        result = await self.db.execute(
+            select(Review).where(Review.id == review_id).with_for_update().execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
     async def get_by_id(self, review_id: uuid.UUID) -> Review | None:
         """Return a review by primary key, or None."""
         result = await self.db.execute(select(Review).where(Review.id == review_id))
@@ -52,6 +59,17 @@ class ReviewRepository:
             .offset(offset)
         )
         return list(result.scalars().all())
+
+    async def needing_review(self, limit: int, offset: int) -> list[Review]:
+        """Reviews held for a Moderator, oldest first."""
+        stmt = (
+            select(Review)
+            .where(Review.moderation_status == ModerationStatus.NEEDS_REVIEW)
+            .order_by(Review.created_at, Review.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     async def get_by_author(
         self,

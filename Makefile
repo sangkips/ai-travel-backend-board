@@ -10,6 +10,10 @@ test:
 dev-buckets:
 	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | docker compose exec -T s3 weed shell; done
 
+# Grant the Moderator permission (there is no API for it): make moderator email=someone@example.com
+moderator:
+	docker compose exec fastapi uv run python -m src.commands.moderators "$(email)"
+
 install:
 	uv pip install -r requirements.txt
 

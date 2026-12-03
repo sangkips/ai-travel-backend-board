@@ -31,6 +31,21 @@ async def sign_up(client: httpx.AsyncClient, role: str = "TOURIST") -> str:
     return d["signUp"]["accessToken"]
 
 
+async def sign_up_moderator(client: httpx.AsyncClient) -> str:
+    """Register a fresh user, make them a Moderator with the operator command, and return their token."""
+    from src.commands.moderators import grant_moderator  # imports settings/DB, so only when needed
+
+    tag = uuid.uuid4().hex[:10]
+    email = f"mod_{tag}@example.com"
+    d = await data(
+        client,
+        f'mutation {{ signUp(data: {{name: "Moderator {tag}", email: "{email}",'
+        ' role: TOURIST, password: "supersecret"}) { accessToken } }',
+    )
+    await grant_moderator(email)
+    return d["signUp"]["accessToken"]
+
+
 async def create_place(
     client: httpx.AsyncClient,
     token: str,
