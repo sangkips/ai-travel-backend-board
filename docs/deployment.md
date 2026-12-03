@@ -46,6 +46,10 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 - Give the incoming bucket a lifecycle rule that expires objects **under the `incoming/` prefix only** (for example after 30 days) so originals whose deletion failed don't pile up. Don't apply it to the whole bucket: Photos hidden by Reports wait under `hidden/` in the same bucket until a Moderator decides, however long that takes.
 - Mind Cloudflare's cache on the public bucket's domain. Hiding a Photo moves its files out of the bucket, but a copy cached at Cloudflare's edge is still served until it expires. Keep the edge cache for `photos/*` and `thumbnails/*` short (a cache rule with an edge TTL of an hour or less), or don't cache them.
 
+## Signing key
+
+Staging and prod refuse to start unless `SECRET_KEY` in `api/.env.<env>` is at least 32 bytes and not a key published in this repo (the built-in default or `.env.example`'s placeholder): anyone knowing the key can sign access tokens for any user. Generate one with `openssl rand -hex 32`. Changing it signs everyone out.
+
 ## Moderation
 
 `MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)).

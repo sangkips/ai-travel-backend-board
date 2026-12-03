@@ -49,6 +49,8 @@ GraphQL resolver (src/graphql/schema.py) or REST router (src/api/routers/)
 
 Photo storage settings: `STORAGE_ENDPOINT_URL`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `PHOTO_INCOMING_BUCKET` (private), `PHOTO_PUBLIC_BUCKET`, `PHOTO_PUBLIC_BASE_URL`; Cloudflare R2 in production.
 
+`SECRET_KEY` signs access tokens (HS256, PyJWT); staging and prod refuse to start unless it is at least 32 bytes and not a key published in the repo (`PUBLIC_SECRET_KEYS`: the default and `.env.example`'s placeholder); dev and test may use the default.
+
 Moderation settings: `MODERATION_PROVIDER` (`fake` approves everything and is refused in staging/prod; `gemini` needs `GEMINI_API_KEY` and `GEMINI_MODEL`, a current model id from Google AI Studio). Gemini's free tier may train on inputs: dev/staging only.
 
 `src/settings.py` picks the env file from `ENVIRONMENT` (`dev|staging|prod|test` → `.env.<name>`, in `api/`, the working directory); env vars override it. When `DOCKER_ENV != "true"` it rewrites the docker hostnames `postgres`/`valkey` to `localhost`, so one env file works inside and outside compose. `STORAGE_ENDPOINT_URL` is not rewritten: upload URLs are signed for it, so it must be an address the client (a phone, in dev a LAN IP) can reach.
