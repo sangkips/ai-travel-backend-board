@@ -11,13 +11,19 @@ from typing import Any
 
 from geoalchemy2 import Geography
 from geoalchemy2.functions import ST_DWithin
-from sqlalchemy import and_, cast, func, select, update
+from sqlalchemy import Select, and_, cast, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.aspects import ASPECT_COLUMNS
-from src.models.enums import ModerationStatus, TourismType
+from src.models.enums import Aspect, ModerationStatus, PlaceKind, TourismType
 from src.models.places import Place
 from src.schemas.places import MIN_ASPECT_RATINGS
+
+# Possible Duplicates (GLOSSARY.md): a pin this close is probably the same Place.
+DUPLICATE_RADIUS_M = 100
+# pg_trgm similarity of lower-cased names (0..1); "Buffalo Camp" vs "Buffalo Camp Mara" is about 0.7.
+DUPLICATE_NAME_SIMILARITY = 0.4
+MAX_POSSIBLE_DUPLICATES = 10
 
 # Visits older than this stop deciding a place's Aspect averages and Safety Label.
 RATING_WINDOW = timedelta(days=365)
@@ -104,6 +110,9 @@ class PlaceRepository:
         radius_km: float = 10.0,
         min_safety_score: float | None = None,
         tourism_type: TourismType | None = None,
+        aspect_minimums: Sequence[tuple[Aspect, float]] = (),
+        kinds: Sequence[PlaceKind] = (),
+        inside_place_id: uuid.UUID | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
@@ -140,11 +149,50 @@ class PlaceRepository:
         if tourism_type is not None:
             stmt = stmt.where(Place.dominant_tourism_type == tourism_type)
 
+        if kinds:
+            stmt = stmt.where(Place.kind.in_(kinds))
+
+        if inside_place_id is not None:
+            stmt = stmt.where(Place.id.in_(_nested_in(inside_place_id)))
+
+        for aspect, minimum in aspect_minimums:
+            columns = ASPECT_COLUMNS[aspect]
+            # An Unrated Aspect has no verdict yet, whatever its raw average.
+            stmt = stmt.where(
+                getattr(Place, columns.place_average) >= minimum,
+                getattr(Place, columns.place_rating_count) >= MIN_ASPECT_RATINGS,
+            )
+
         rows = await self.db.execute(stmt)
         results = []
         for place, distance_m in rows:
             results.append({"place": place, "distance_km": round(distance_m / 1000, 2)})
         return results
+
+    async def possible_duplicates(
+        self, name: str, lat: float, lng: float, parent_place_id: uuid.UUID | None
+    ) -> list[Place]:
+        """Places named like ``name``, within ``DUPLICATE_RADIUS_M`` of (lat, lng) or inside the same Parent Place.
+
+        Same-parent matches (at any depth below it) ignore distance: pins inside large reserves are
+        imprecise (ADR 0001).
+        Most similar first.
+        """
+        query_geo = cast(func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326), Geography)
+        similarity = func.similarity(func.lower(Place.name), name.lower())
+        close_by = ST_DWithin(cast(Place.location, Geography), query_geo, DUPLICATE_RADIUS_M)
+        stmt = (
+            select(Place)
+            .where(
+                close_by if parent_place_id is None else or_(close_by, Place.id.in_(_nested_in(parent_place_id))),
+                similarity >= DUPLICATE_NAME_SIMILARITY,
+                # The Places it will sit inside enclose it; they aren't copies of it.
+                Place.id.not_in(_enclosing(parent_place_id)) if parent_place_id is not None else true(),
+            )
+            .order_by(similarity.desc())
+            .limit(MAX_POSSIBLE_DUPLICATES)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
 
     async def refresh_aggregates(
         self, place_ids: Sequence[uuid.UUID], today: date | None = None, commit: bool = True
@@ -288,3 +336,17 @@ class PlaceRepository:
 _NO_RATINGS: dict[str, float | int] = {
     name: 0 for columns in ASPECT_COLUMNS.values() for name in (columns.place_average, columns.place_rating_count)
 }
+
+
+def _nested_in(place_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """Ids of every Place nested below ``place_id``, at any depth, as a subquery (one recursive CTE)."""
+    nested = select(Place.id).where(Place.parent_place_id == place_id).cte("nested", recursive=True)
+    nested = nested.union(select(Place.id).where(Place.parent_place_id == nested.c.id))
+    return select(nested.c.id)
+
+
+def _enclosing(place_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """Ids of ``place_id`` and every Place it sits inside, at any depth, as a subquery (one recursive CTE)."""
+    chain = select(Place.id).where(Place.id == place_id).cte("enclosing", recursive=True)
+    chain = chain.union(select(Place.parent_place_id).where(Place.id == chain.c.id, Place.parent_place_id.is_not(None)))
+    return select(chain.c.id)
