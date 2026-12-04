@@ -3,7 +3,7 @@
 #   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod)
 #   Every app    test, lint, format, format-check, check-all, sync        (each app's own version)
 #   Per app      api-*  (later web-*, android-*)
-#   API ops      dev-buckets, moderator, migrate-*                       (inside the running containers)
+#   API ops      dev-buckets (inside the running s3); moderator, migrate-* (one-off container, env=)
 #
 # Env files live in api/ (api/.env.dev, api/.env.staging, api/.env.prod).
 
@@ -95,44 +95,45 @@ api-install:
 dev-buckets:
 	for b in safetrail-incoming safetrail-photos; do echo "s3.bucket.create -name $$b" | $(COMPOSE) exec -T s3 weed shell; done
 
-# Grant the Moderator permission (there is no API for it): make moderator email=someone@example.com
+# Grant the Moderator permission (there is no API for it): make moderator email=someone@example.com env=prod
+# (one-off container from api/.env.$(env), like the migrations, so env picks the database)
 moderator:
-	$(COMPOSE) exec fastapi uv run python -m src.commands.moderators "$(email)"
+	@echo ">> moderator for env=$(env) (api/.env.$(env))"
+	$(COMPOSE) run --rm --no-deps -T --entrypoint uv fastapi run python -m src.commands.moderators "$(email)"
 
-# Alembic migrations (run inside the fastapi container)
+# Alembic migrations for env (default dev): make migrate-up env=staging.
+# Each runs in a one-off container started from api/.env.$(env), not inside the running one: that one
+# carries the environment it was started with, so `exec` would migrate its database, whatever env says.
+# The stack must be up (Postgres reachable); after `make <env>`, wait until fastapi is healthy, since its
+# entrypoint runs `alembic upgrade head` too.
+ALEMBIC = @echo ">> alembic for env=$(env) (api/.env.$(env))" && $(COMPOSE) run --rm --no-deps -T --entrypoint uv fastapi run alembic
+
 migrate-create:
-	$(COMPOSE) exec fastapi uv run alembic revision --autogenerate -m "$(msg)"
+	$(ALEMBIC) revision --autogenerate -m "$(msg)"
 
 migrate-up:
-	$(COMPOSE) exec fastapi uv run alembic upgrade head
+	$(ALEMBIC) upgrade head
 
 migrate-down:
-	$(COMPOSE) exec fastapi uv run alembic downgrade -1
+	$(ALEMBIC) downgrade -1
 
 migrate-history:
-	$(COMPOSE) exec fastapi uv run alembic history
+	$(ALEMBIC) history
 
 migrate-current:
-	$(COMPOSE) exec fastapi uv run alembic current
+	$(ALEMBIC) current
 
 migrate-heads:
-	$(COMPOSE) exec fastapi uv run alembic heads
+	$(ALEMBIC) heads
 
 migrate-stamp:
-	$(COMPOSE) exec fastapi uv run alembic stamp $(rev)
+	$(ALEMBIC) stamp $(rev)
 
 migrate-reset:
-	$(COMPOSE) exec fastapi uv run alembic stamp base
+	$(ALEMBIC) stamp base
 
-# Environment-specific migrations: make migrate-up-env env=staging
-migrate-create-env:
-	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic revision --autogenerate -m "$(msg)"
-
-migrate-up-env:
-	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic upgrade head
-
-migrate-down-env:
-	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic downgrade -1
-
-migrate-history-env:
-	$(COMPOSE) exec -e ENVIRONMENT=$(env) fastapi uv run alembic history
+# Older names, kept working: make migrate-up-env env=staging is make migrate-up env=staging.
+migrate-create-env: migrate-create
+migrate-up-env: migrate-up
+migrate-down-env: migrate-down
+migrate-history-env: migrate-history
