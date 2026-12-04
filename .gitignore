@@ -211,6 +211,8 @@ create_gh_issues.sh
 .env.*
 !.env.example
 .gitignore
+# ...except the web app's own (node_modules, generated src/gql, build and test output).
+!web/.gitignore
 # Retired: the old local init-db.sh/ folder (replaced by api/docker/postgres-init/). Still ignored so a
 # leftover copy isn't committed by accident; delete it.
 init-db.sh

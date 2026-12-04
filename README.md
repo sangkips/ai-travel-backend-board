@@ -7,7 +7,7 @@ One repository for the whole product:
 | Folder | What | Status |
 |---|---|---|
 | [`api/`](api/) | Backend: FastAPI + Strawberry GraphQL, async SQLAlchemy on PostGIS, Valkey, Taskiq worker, Cloudflare R2 for Photos | Built (six slices) |
-| [`web/`](web/) | Web client: React + Vite + TypeScript, Tailwind + shadcn/ui, Apollo Client, MapLibre | Planned: [`web/PLAN.md`](web/PLAN.md) |
+| [`web/`](web/) | Web client: React + Vite + TypeScript, Tailwind + shadcn/ui, Apollo Client, MapLibre | W1 built ([`web/PLAN.md`](web/PLAN.md)) |
 | [`android/`](android/) | Android app: Kotlin + Jetpack Compose, Apollo Kotlin | Planned |
 
 Shared by all three:
@@ -31,4 +31,4 @@ Every `make` target runs from the repo root (the one [`Makefile`](Makefile) cove
 
 ## CI
 
-Each folder has its own workflow under `.github/workflows/`, run only when that folder changes: [`api.yml`](.github/workflows/api.yml) today; `web.yml` and `android.yml` arrive with their code. To save Actions minutes, workflows run once per change, on its PR into `develop` (not again on merge, nor for `main`), plus a weekly security rescan of `develop` and a manual run button.
+Each folder has its own workflow under `.github/workflows/`, run only when that folder changes: [`api.yml`](.github/workflows/api.yml) and [`web.yml`](.github/workflows/web.yml) today (the web browser tests run only from the Actions tab); `android.yml` arrives with its code. To save Actions minutes, workflows run once per change, on its PR into `develop` (not again on merge, nor for `main`), plus a weekly security rescan of `develop` and a manual run button.

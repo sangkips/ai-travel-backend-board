@@ -6,15 +6,15 @@ Agreed 2026-12-04. Built as four slices, each one PR into `develop`, test-first 
 
 ## Decisions
 
-| Area | Choice | Why |
-|---|---|---|
-| App | React + Vite + TypeScript, React Router | A single-page app, simple to host; no server of its own |
-| UI | Tailwind CSS + shadcn/ui | Accessible components copied into the repo, so we own and adapt them |
-| GraphQL | Apollo Client + GraphQL Code Generator (client preset) | Typed operations generated from the API's schema; normalized cache |
-| Map | MapLibre GL + OpenFreeMap tiles | Open source, no API key or account; OpenStreetMap data |
-| Package manager | npm, Node version pinned in `web/.nvmrc` | Comes with Node; one less tool |
-| Component tests | Vitest + Testing Library + MSW | Fast; GraphQL answered from fixtures |
-| Browser tests | Playwright against the real API stack in Docker | Catches whole flows and API mismatches |
+| Area            | Choice                                                 | Why                                                                  |
+| --------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
+| App             | React + Vite + TypeScript, React Router                | A single-page app, simple to host; no server of its own              |
+| UI              | Tailwind CSS + shadcn/ui                               | Accessible components copied into the repo, so we own and adapt them |
+| GraphQL         | Apollo Client + GraphQL Code Generator (client preset) | Typed operations generated from the API's schema; normalized cache   |
+| Map             | MapLibre GL + OpenFreeMap tiles                        | Open source, no API key or account; OpenStreetMap data               |
+| Package manager | npm, Node version pinned in `web/.nvmrc`               | Comes with Node; one less tool                                       |
+| Component tests | Vitest + Testing Library + MSW                         | Fast; GraphQL answered from fixtures                                 |
+| Browser tests   | Playwright against the real API stack in Docker        | Catches whole flows and API mismatches                               |
 
 ## How it connects to the API
 
@@ -30,22 +30,22 @@ Agreed 2026-12-04. Built as four slices, each one PR into `develop`, test-first 
 Two agreed seams; each slice confirms which of its behaviours goes where before writing tests.
 
 - **Component tests** (Vitest, Testing Library, MSW): render a screen with GraphQL answered from fixtures typed by the generated schema types. For UI logic: filters, form validation, empty, loading and error states. Fast; run on every PR.
-- **Browser tests** (Playwright): drive the built app in a real browser against the API stack from the root `docker-compose.yml` (Postgres, Valkey, S3 stand-in, worker), run as its own compose project with its own volumes, so tests never write into your dev data. For the main flows end to end: sign up, search, add a Place, write a Review with a Photo, moderate (the test makes its Moderator with the same command as `make moderator`, and fills the Moderator Queue by Reporting a Review three times, since dev's fake Automated Check approves everything). Slower; run with `make web-e2e` and from the Actions tab on demand, not on every PR (they need the whole stack, which is what costs Actions minutes).
+- **Browser tests** (Playwright): drive the app (the Vite dev server on :5174) in a real browser against the API stack from the root `docker-compose.yml`, which `make web-e2e` starts as its own compose project (`safetrail-e2e`, API on :18000, settings in `web/e2e/api.env`) and removes with its volumes afterwards, so tests never write into your dev data. W1 starts the API and S3; W3, the first slice with Photos, also starts the worker, creates the buckets, and gives the API an S3 endpoint both the container and the browser can reach. For the main flows end to end: sign up, search, add a Place, write a Review with a Photo, moderate (the test makes its Moderator with the same command as `make moderator`, and fills the Moderator Queue by Reporting a Review three times, since dev's fake Automated Check approves everything). Slower; run with `make web-e2e` and from the Actions tab on demand, not on every PR (they need the whole stack, which is what costs Actions minutes).
 
 ## Commands and CI
 
 All `make` targets run from the repo root (one Makefile for every app):
 
-| Target | Does |
-|---|---|
-| `make web-sync` | `npm ci` in `web/` |
-| `make web-dev` | Vite dev server (proxying to the API from `make dev`) |
-| `make web-codegen` | Generate TypeScript types from `api/schema.graphql` |
-| `make web-test` | Component tests |
-| `make web-e2e` | Browser tests against the running API stack |
-| `make web-check-all` | Typecheck, lint, format check |
+| Target               | Does                                                            |
+| -------------------- | --------------------------------------------------------------- |
+| `make web-sync`      | `npm ci`, Chromium for Playwright, and codegen                  |
+| `make web-dev`       | Vite dev server (proxying to the API from `make dev`)           |
+| `make web-codegen`   | Generate TypeScript types from `api/schema.graphql`             |
+| `make web-test`      | Component tests                                                 |
+| `make web-e2e`       | Browser tests against their own API stack (started and removed) |
+| `make web-check-all` | Typecheck, lint, format check                                   |
 
-`make test`, `make check-all` and `make sync` gain the `web-*` targets as prerequisites. `.github/workflows/web.yml` runs on PRs into `develop` that touch `web/**`, `api/schema.graphql`, the `Makefile` or `web.yml` itself: typecheck, lint, component tests and a production build; `workflow_dispatch` also runs the browser tests.
+`make test`, `make check-all` and `make sync` gain the `web-*` targets as prerequisites. `.github/workflows/web.yml` runs on PRs into `develop` that touch `web/**`, `api/schema.graphql`, the `Makefile` or `web.yml` itself, and weekly on `develop`: typecheck, lint, component tests, a production build and `npm audit --omit=dev`; `workflow_dispatch` also runs the browser tests. A deployed build sets `VITE_API_URL` (see `docs/deployment.md`).
 
 ## Slices
 
@@ -59,6 +59,8 @@ All `make` targets run from the repo root (one Makefile for every app):
 - `make web-*` targets, `web.yml`, `web/CLAUDE.md`.
 
 Done when a fresh clone can run `make dev`, `make web-sync`, `make web-dev`, sign up in the browser, and `make test` / `make check-all` cover the web app.
+
+Built (2026-12-04). Notes: signing out on an "Authentication required" error moves to W2, with the first screen that needs sign-in (adding a Place), where a test can drive it; W1 already signs out when a stored token gets a null `me`. Browser tests use ports 18000 (API) and 5174 (Vite), clear of `make dev`.
 
 ### W2 Map & Places
 

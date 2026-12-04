@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-SafeTrail monorepo: `api/` (backend), `web/` (web client), `android/` (Android app). `api/CLAUDE.md` has the backend's architecture; its `make` targets run from the repo root, and only direct tool commands (`uv run …`, `alembic`) run from inside `api/`. `web/` and `android/` have no code yet; `web/PLAN.md` is the agreed web plan (stack, API contract, test seams, slices W1–W4); follow it, and update it when a decision changes. Each app gets its own CLAUDE.md when it gets code.
+SafeTrail monorepo: `api/` (backend), `web/` (web client), `android/` (Android app). `api/CLAUDE.md` has the backend's architecture; its `make` targets run from the repo root, and only direct tool commands (`uv run …`, `alembic`) run from inside `api/`. `web/CLAUDE.md` covers the web client (`web/PLAN.md` is its agreed plan: follow it, and update it when a decision changes). `android/` has no code yet; it gets its own CLAUDE.md when it does.
 
 Shared across folders:
 

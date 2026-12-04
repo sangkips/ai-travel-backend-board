@@ -12,6 +12,8 @@ os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("DOCKER_ENV", "false")
 # HS256 keys should be at least 32 bytes (PyJWT warns on shorter ones).
 os.environ.setdefault("SECRET_KEY", "test-only-hs256-signing-key-of-at-least-32-bytes")
+# The web client's origin, as a deployment would list it in CORS_ORIGINS.
+os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
 # Photo storage: an S3-compatible server standing in for Cloudflare R2 (see CLAUDE.md).
 os.environ.setdefault("STORAGE_ENDPOINT_URL", "http://localhost:58333")
 os.environ.setdefault("STORAGE_ACCESS_KEY_ID", "safetrail")
