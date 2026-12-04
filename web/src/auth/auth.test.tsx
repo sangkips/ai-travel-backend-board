@@ -52,6 +52,34 @@ describe("signing up", () => {
   });
 });
 
+describe("the sign-up form", () => {
+  it("asks for a longer password before contacting the API", async () => {
+    // No SignUp handler: a request would fail the test (unhandled requests are errors).
+    const { user } = renderApp("/sign-up");
+
+    await user.type(screen.getByLabelText("Name"), "John Doe");
+    await user.type(screen.getByLabelText("Email"), "john.doe@example.com");
+    await user.type(screen.getByLabelText("Password"), "zx0011");
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Password must be at least 8 characters");
+  });
+});
+
+describe("the sign-up form's password length", () => {
+  it("counts characters as the API does (an emoji is one)", async () => {
+    // Four emoji: 8 in JavaScript's .length, 4 characters to the API. No SignUp handler: a request fails the test.
+    const { user } = renderApp("/sign-up");
+
+    await user.type(screen.getByLabelText("Name"), "John Doe");
+    await user.type(screen.getByLabelText("Email"), "john.doe@example.com");
+    await user.type(screen.getByLabelText("Password"), "😀😀😀😀");
+    await user.click(screen.getByRole("button", { name: "Sign up" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Password must be at least 8 characters");
+  });
+});
+
 describe("signing in", () => {
   it("with your email and password shows your name", async () => {
     server.use(

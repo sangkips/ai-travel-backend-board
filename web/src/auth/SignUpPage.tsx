@@ -13,6 +13,9 @@ const SignUpDocument = graphql(`
   }
 `);
 
+// The API's rule (api/src/schemas/auth.py); checked here first so the form can say so without a round trip.
+const MIN_PASSWORD_LENGTH = 8;
+
 const ROLES = [
   { value: "TOURIST", label: "Tourist" },
   { value: "TOUR_GUIDE", label: "Tour Guide" },
@@ -34,6 +37,11 @@ export function SignUpPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if ([...form.password].length < MIN_PASSWORD_LENGTH) {
+      // Characters, not UTF-16 units, as the API (Python len) counts them.
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+      return;
+    }
     try {
       const { data } = await signUp({ variables: { data: form } });
       if (data) {
@@ -93,9 +101,13 @@ export function SignUpPage() {
           required
           value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })}
+          aria-describedby="password-hint"
           className="rounded border px-2 py-1"
         />
       </label>
+      <p id="password-hint" className="-mt-2 text-xs text-slate-500">
+        At least {MIN_PASSWORD_LENGTH} characters
+      </p>
       <button type="submit" disabled={loading} className="rounded bg-slate-900 px-3 py-2 text-white">
         Sign up
       </button>
