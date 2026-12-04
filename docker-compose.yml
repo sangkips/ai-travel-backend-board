@@ -29,7 +29,7 @@ services:
       context: ./api
       dockerfile: Dockerfile
     ports:
-      - 8000:8000
+      - ${SAFETRAIL_API_PORT:-8000}:8000  # host port; see SAFETRAIL_API_PORT in the Makefile
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-dev}
       - DOCKER_ENV=true

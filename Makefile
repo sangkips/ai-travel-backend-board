@@ -1,6 +1,7 @@
 # SafeTrail: every command for every app, run from the repo root.
 #
-#   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod)
+#   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod;
+#                the API on SAFETRAIL_API_PORT, 8000 unless set: see below)
 #   Every app    test, lint, format, format-check, check-all, sync        (each app's own version)
 #   Per app      api-*, web-*  (later android-*)
 #   API ops      dev-buckets (inside the running s3); moderator, migrate-* (one-off container, env=)
@@ -20,8 +21,13 @@
 # passed to compose twice: --env-file for ${...} values in docker-compose.yml (e.g. POSTGRES_PASSWORD),
 # ENV_FILE for the app containers.
 env ?= dev
+# The host port the API is published on, and that `make web-dev` proxies to, if 8000 is taken. From the
+# command line or shell (make dev SAFETRAIL_API_PORT=8001), else a SAFETRAIL_API_PORT= line in api/.env.$(env)
+# (set it once there), else 8000. Every compose target uses the same value, so none moves the API back.
+SAFETRAIL_API_PORT ?= $(shell sed -n 's/^SAFETRAIL_API_PORT=\([0-9]*\).*/\1/p' api/.env.$(env) 2>/dev/null)
+override SAFETRAIL_API_PORT := $(or $(SAFETRAIL_API_PORT),8000)
 # (--env-file only if the file exists, so ps/logs/down/exec still work without it.)
-COMPOSE = ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
+COMPOSE = SAFETRAIL_API_PORT=$(SAFETRAIL_API_PORT) ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
 
 dev:
 	$(MAKE) up env=dev
@@ -100,9 +106,11 @@ api-install:
 web-sync:
 	cd web && npm ci && npx playwright install chromium && npm run codegen
 
-# The dev server on :5173, proxying /graphql to the API from `make dev`.
+# The dev server on :5173, proxying /graphql to the API from `make dev` (on SAFETRAIL_API_PORT).
+# (SAFETRAIL_API_URL, if you set it yourself, points it at an API elsewhere instead.)
+SAFETRAIL_API_URL ?= http://localhost:$(SAFETRAIL_API_PORT)
 web-dev:
-	cd web && npm run dev
+	cd web && SAFETRAIL_API_URL=$(SAFETRAIL_API_URL) npm run dev
 
 # TypeScript types for the app's GraphQL operations, from api/schema.graphql.
 web-codegen:
