@@ -4,7 +4,7 @@ The SafeTrail web client. [`PLAN.md`](PLAN.md) is the agreed plan (stack, API co
 
 ## Commands
 
-`make` targets run from the repo root: `make web-sync` (npm ci + Chromium for Playwright), `make web-dev` (Vite on :5173, proxying `/graphql` to the API from `make dev`), `make web-test`, `make web-check-all` (codegen, typecheck, ESLint, Prettier), `make web-e2e`, `make web-build`. Direct `npm run …` / `npx …` commands run from `web/`.
+`make` targets run from the repo root: `make web-sync` (npm ci + Chromium for Playwright), `make web-dev` (Vite on :5173, proxying `/graphql` to the API from `make dev`, on `SAFETRAIL_API_PORT`, 8000 unless set in `api/.env.dev`), `make web-test`, `make web-check-all` (codegen, typecheck, ESLint, Prettier), `make web-e2e`, `make web-build`. Direct `npm run …` / `npx …` commands run from `web/`.
 
 Node 24 (`.nvmrc`). Dependencies are pinned to exact versions; add new ones with `npm install --save-exact --before=<date two weeks ago>`, and keep `npm audit --omit=dev` clean (CI checks it). A dev-tool advisory with no fix older than two weeks is noted in the PR rather than forced (today: cross-spawn via ESLint, Windows-only).
 

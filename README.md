@@ -25,7 +25,7 @@ make dev           # everything in docker-compose.yml; migrations run on start
 make dev-buckets   # once: create the Photo buckets in the local S3 stand-in
 ```
 
-GraphQL (the API the clients use) is then at `http://localhost:8000/graphql`, with GraphiQL in the browser. See [`api/README.md`](api/README.md) for tests, checks and migrations.
+GraphQL (the API the clients use) is then at `http://localhost:8000/graphql`, with GraphiQL in the browser. If port 8000 is taken, add `SAFETRAIL_API_PORT=8001` (any free port) to `api/.env.dev`: every `make` target, `make web-dev` included, then uses it. For a one-off run, pass it instead: `make dev SAFETRAIL_API_PORT=8001`. See [`api/README.md`](api/README.md) for tests, checks and migrations.
 
 Every `make` target runs from the repo root (the one [`Makefile`](Makefile) covers all apps): whole-stack targets (`dev`, `down`, `logs`…), every-app targets (`test`, `check-all`, `sync`…), and per-app ones (`api-run`, `api-test`…; later `web-*`, `android-*`).
 
