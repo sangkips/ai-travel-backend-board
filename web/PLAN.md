@@ -1,0 +1,86 @@
+# Web client plan
+
+The SafeTrail web client. Its first job is to exercise the whole backend from a real browser, so every API feature gets a screen; it should then grow into the product's web front end. Domain words follow [`GLOSSARY.md`](../GLOSSARY.md); the API is GraphQL-only for clients (REST is frozen).
+
+Agreed 2026-12-04. Built as four slices, each one PR into `develop`, test-first like the backend slices: no feature code without a failing test at an agreed seam.
+
+## Decisions
+
+| Area | Choice | Why |
+|---|---|---|
+| App | React + Vite + TypeScript, React Router | A single-page app, simple to host; no server of its own |
+| UI | Tailwind CSS + shadcn/ui | Accessible components copied into the repo, so we own and adapt them |
+| GraphQL | Apollo Client + GraphQL Code Generator (client preset) | Typed operations generated from the API's schema; normalized cache |
+| Map | MapLibre GL + OpenFreeMap tiles | Open source, no API key or account; OpenStreetMap data |
+| Package manager | npm, Node version pinned in `web/.nvmrc` | Comes with Node; one less tool |
+| Component tests | Vitest + Testing Library + MSW | Fast; GraphQL answered from fixtures |
+| Browser tests | Playwright against the real API stack in Docker | Catches whole flows and API mismatches |
+
+## How it connects to the API
+
+- **Schema as contract.** `make api-schema` writes the API's GraphQL schema to `api/schema.graphql`, which is committed. The API workflow fails if it is out of date, so a schema change is visible in review. The web app generates its types from that file (`make web-codegen`); the Android app will reuse it.
+- **Locally**, Vite proxies `/graphql` (HTTP and WebSocket) to the API at `http://localhost:8000`, so no CORS is needed in development.
+- **Deployed**, the API gets a `CORS_ORIGINS` setting (comma-separated web origins; empty by default, so nothing changes until set), documented in `docs/deployment.md` and `api/.env.example`.
+- **Sign-in.** `signUp` and `login` return a token valid for 7 days (no refresh). It is kept in `localStorage` and sent as `Authorization: Bearer …`. The API never rejects a bad or expired token: it treats the request as anonymous (`me` is null, public queries still work), and only operations that need sign-in fail, with "Authentication required". So the app signs out when a token is stored but `me` returns null (checked on start and after sign-in), and on any "Authentication required" error. Fine for a test client; revisit (httpOnly cookie) before a public launch.
+- **Photos** upload straight from the browser to object storage with the presigned PUT URL from `requestPhotoUpload`, then `confirmPhotoUpload`. Only that PUT, to the private incoming bucket, is cross-origin (public Photos load as plain `<img>`, which needs no CORS). The local S3 stand-in (SeaweedFS 3.80) can't store CORS rules but already answers preflights allowing any origin and method (checked), so local uploads need nothing; R2's incoming bucket needs a CORS rule allowing PUT with `Content-Type` from the web origin, added to [`docs/deployment.md`](../docs/deployment.md) in W3. In dev the PUT goes to `STORAGE_ENDPOINT_URL` (a LAN IP), not through the Vite proxy.
+- **Live updates** use GraphQL subscriptions over WebSocket (`graphql-transport-ws`, which the API already serves). A WebSocket can't carry headers, so the token goes in the `connection_init` payload (`connectionParams: {Authorization: "Bearer …"}`), and the socket reconnects on sign-in and sign-out. Both subscriptions need sign-in, so live alerts are for signed-in visitors only.
+
+## Testing
+
+Two agreed seams; each slice confirms which of its behaviours goes where before writing tests.
+
+- **Component tests** (Vitest, Testing Library, MSW): render a screen with GraphQL answered from fixtures typed by the generated schema types. For UI logic: filters, form validation, empty, loading and error states. Fast; run on every PR.
+- **Browser tests** (Playwright): drive the built app in a real browser against the API stack from the root `docker-compose.yml` (Postgres, Valkey, S3 stand-in, worker), run as its own compose project with its own volumes, so tests never write into your dev data. For the main flows end to end: sign up, search, add a Place, write a Review with a Photo, moderate (the test makes its Moderator with the same command as `make moderator`, and fills the Moderator Queue by Reporting a Review three times, since dev's fake Automated Check approves everything). Slower; run with `make web-e2e` and from the Actions tab on demand, not on every PR (they need the whole stack, which is what costs Actions minutes).
+
+## Commands and CI
+
+All `make` targets run from the repo root (one Makefile for every app):
+
+| Target | Does |
+|---|---|
+| `make web-sync` | `npm ci` in `web/` |
+| `make web-dev` | Vite dev server (proxying to the API from `make dev`) |
+| `make web-codegen` | Generate TypeScript types from `api/schema.graphql` |
+| `make web-test` | Component tests |
+| `make web-e2e` | Browser tests against the running API stack |
+| `make web-check-all` | Typecheck, lint, format check |
+
+`make test`, `make check-all` and `make sync` gain the `web-*` targets as prerequisites. `.github/workflows/web.yml` runs on PRs into `develop` that touch `web/**`, `api/schema.graphql`, the `Makefile` or `web.yml` itself: typecheck, lint, component tests and a production build; `workflow_dispatch` also runs the browser tests.
+
+## Slices
+
+### W1 Foundation
+
+- App shell: Vite + React Router, layout with header and sign-in state.
+- Sign up, sign in, sign out; `me` shows the signed-in user (and whether they are a Moderator).
+- API side: `make api-schema`, `api/schema.graphql` committed and checked in CI; `CORS_ORIGINS` setting, in `docs/deployment.md` and `api/.env.example`.
+- Codegen, Apollo Client with the Bearer token; sign out when `me` comes back null with a token stored, or on "Authentication required".
+- Test setup for both seams; first browser test: sign up, sign out, sign in.
+- `make web-*` targets, `web.yml`, `web/CLAUDE.md`.
+
+Done when a fresh clone can run `make dev`, `make web-sync`, `make web-dev`, sign up in the browser, and `make test` / `make check-all` cover the web app.
+
+### W2 Map & Places
+
+- Full-screen map (`nearbyPlaces`), pins coloured by Safety Label, list alongside.
+- Filters: Aspect minimums, Place Kind, inside a Place (`aspectMinimums`, `kinds`, `insidePlaceId`).
+- Place page (`place`): Safety Label and each Aspect's average and rating count, Cover Photo, Gallery, Parent Place and Child Places with their Safety summary; its Reviews come from the separate `placeReviews` query (Approved ones newest first, plus your own in any status), paged with `limit`/`offset`.
+- Add a Place: drop a pin; before submitting, show Possible Duplicates (`possibleDuplicates`) and suggested Parent Places (`suggestedParentPlaces`); then `createPlace`.
+
+### W3 Reviews & Photos
+
+- Write a Review (`createReview`): Safety required, Food, Cleanliness, Value, Accessibility, Transport optional; Tourism Type, visit date, text. Show its Moderation Status, and the reason when Rejected.
+- Add Photos to your Review: request, PUT, confirm; show each Photo's status. Bucket CORS (local and R2) lands here.
+- Vote on Reviews (`voteReview`); My Reviews (`myReviews`); notifications (`notifications`, `markNotificationRead`), including why something was Rejected.
+
+### W4 Moderation
+
+- Report a Review or Photo (`reportReview`, `reportPhoto`) with a reason.
+- Moderators only: the Moderator Queue (`moderatorQueue`) with Report reasons and the private Photo link; approve, or reject with a reason (`moderateReview`, `moderatePhoto`).
+- Draw a large Place's Boundary on the map (`setBoundary`). API side: the API can set a Boundary but not return one yet, so W4 adds a `boundary` field (its points) to `Place`, letting the editor show and adjust the current outline.
+- Choose a Place's Cover Photo (`setCoverPhoto`); move a Place into a Parent Place (`setParentPlace`).
+- Live Safety Label alerts on an open Place page (`placeSecurityAlert`), and a live "new Review" notice for Discoverers (`reviewAddedToMyPlace`); both for signed-in visitors.
+
+## Not in this plan
+
+Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).

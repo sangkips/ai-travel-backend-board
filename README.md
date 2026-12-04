@@ -7,7 +7,7 @@ One repository for the whole product:
 | Folder | What | Status |
 |---|---|---|
 | [`api/`](api/) | Backend: FastAPI + Strawberry GraphQL, async SQLAlchemy on PostGIS, Valkey, Taskiq worker, Cloudflare R2 for Photos | Built (six slices) |
-| [`web/`](web/) | Web client: React + Vite + TypeScript, Apollo Client, MapLibre | Planned |
+| [`web/`](web/) | Web client: React + Vite + TypeScript, Tailwind + shadcn/ui, Apollo Client, MapLibre | Planned: [`web/PLAN.md`](web/PLAN.md) |
 | [`android/`](android/) | Android app: Kotlin + Jetpack Compose, Apollo Kotlin | Planned |
 
 Shared by all three:
