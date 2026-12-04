@@ -1,0 +1,11 @@
+# Overrides for the browser tests' API stack (docker compose -p safetrail-e2e -f docker-compose.yml -f
+# web/e2e/compose.e2e.yml): only the API and S3 are published, on ports clear of `make dev`.
+services:
+  fastapi:
+    ports: !override ["18000:8000"]
+  s3:
+    ports: !override ["18333:8333"]
+  postgres:
+    ports: !reset []
+  valkey:
+    ports: !reset []

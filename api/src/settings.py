@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     VALKEY_URL: str
     SECRET_KEY: str = DEFAULT_SECRET_KEY  # signs access tokens; staging/prod must set their own
 
+    # Web origins browsers may call the API from, comma-separated (e.g. https://app.example.com).
+    # Empty: no cross-origin calls (the web app's dev server proxies instead).
+    CORS_ORIGINS: str = ""
+
     # Automated Check (docs/adr/0002). "fake" approves everything: dev/test only.
     MODERATION_PROVIDER: Literal["fake", "gemini"] = "fake"
     GEMINI_API_KEY: str | None = None
@@ -87,6 +91,11 @@ class Settings(BaseSettings):
             raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini in staging/prod")
         if self.MODERATION_PROVIDER == "gemini" and not (self.GEMINI_API_KEY and self.GEMINI_MODEL):
             raise ValueError("MODERATION_PROVIDER=gemini needs GEMINI_API_KEY and GEMINI_MODEL")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        """CORS_ORIGINS as a list."""
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
     model_config = SettingsConfigDict(
         env_file=get_env_file(),

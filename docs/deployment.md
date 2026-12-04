@@ -46,6 +46,10 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 - Give the incoming bucket a lifecycle rule that expires objects **under the `incoming/` prefix only** (for example after 30 days) so originals whose deletion failed don't pile up. Don't apply it to the whole bucket: Photos hidden by Reports wait under `hidden/` in the same bucket until a Moderator decides, however long that takes.
 - Mind Cloudflare's cache on the public bucket's domain. Hiding a Photo moves its files out of the bucket, but a copy cached at Cloudflare's edge is still served until it expires. Keep the edge cache for `photos/*` and `thumbnails/*` short (a cache rule with an edge TTL of an hour or less), or don't cache them.
 
+## Web origins (CORS)
+
+Browsers may call the API only from the web origins listed in `CORS_ORIGINS` in `api/.env.<env>` (comma-separated, e.g. `https://app.example.com`). Empty, the default, allows none: fine locally, where the web dev server proxies to the API, but a deployed web app on its own domain needs its origin listed. Build that web app with `VITE_API_URL` set to the API's GraphQL URL (e.g. `VITE_API_URL=https://api.example.com/graphql make web-build`); unset, it calls `/graphql` on its own origin.
+
 ## Signing key
 
 Staging and prod refuse to start unless `SECRET_KEY` in `api/.env.<env>` is at least 32 bytes and not a key published in this repo (the built-in default or `.env.example`'s placeholder): anyone knowing the key can sign access tokens for any user. Generate one with `openssl rand -hex 32`. Changing it signs everyone out.

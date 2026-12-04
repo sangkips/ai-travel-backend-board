@@ -1,0 +1,5 @@
+dist
+src/gql
+playwright-report
+test-results
+package-lock.json

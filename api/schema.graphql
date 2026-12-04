@@ -1,0 +1,287 @@
+enum Aspect {
+  SAFETY
+  FOOD
+  CLEANLINESS
+  VALUE
+  ACCESSIBILITY
+  TRANSPORT
+}
+
+input AspectMinimumInput {
+  aspect: Aspect!
+  min: Float!
+}
+
+input CreatePlaceInput {
+  name: String!
+  lat: Float!
+  lng: Float!
+  kind: PlaceKind!
+  parentPlaceId: UUID = null
+  address: String = null
+  city: String = null
+  country: String = null
+}
+
+input CreateReviewInput {
+  placeId: UUID!
+  safetyScore: Int!
+  tourismType: TourismType!
+  text: String = null
+  visitedOn: Date = null
+  foodRating: Int = null
+  cleanlinessRating: Int = null
+  valueRating: Int = null
+  accessibilityRating: Int = null
+  transportRating: Int = null
+}
+
+"""Date (isoformat)"""
+scalar Date
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type GQLAspectSummary {
+  aspect: Aspect!
+  average: Float
+  ratingCount: Int!
+}
+
+type GQLChildSafetySummary {
+  safe: Int!
+  caution: Int!
+  avoid: Int!
+  unrated: Int!
+}
+
+type GQLModeratorQueue {
+  reviews: [GQLQueuedReview!]!
+  photos: [GQLQueuedPhoto!]!
+}
+
+type GQLNotification {
+  id: ID!
+  kind: NotificationKind!
+  reason: String
+  placeId: ID!
+  placeName: String
+  reviewId: ID!
+  photoId: ID
+  reviewerRole: UserRole
+  isRead: Boolean!
+  createdAt: DateTime!
+}
+
+type GQLPhoto {
+  id: ID!
+  reviewId: ID!
+  placeId: ID!
+  url: String!
+  thumbnailUrl: String!
+  moderationStatus: ModerationStatus!
+  moderationReason: String
+  createdAt: DateTime!
+}
+
+type GQLPhotoUpload {
+  photoId: ID!
+  uploadUrl: String!
+}
+
+type GQLPlace {
+  id: ID!
+  name: String!
+  kind: PlaceKind!
+  lat: Float!
+  lng: Float!
+  address: String
+  city: String
+  country: String
+  averageSafetyScore: Float!
+  safetyLabel: SafetyLabel!
+  totalReviews: Int!
+  aspects: [GQLAspectSummary!]!
+  dominantTourismType: TourismType
+  createdById: ID
+  isDiscoveredByMe: Boolean!
+  lastReviewAt: DateTime
+  createdAt: DateTime!
+  distanceKm: Float
+  parentPlace: GQLPlace
+  childPlaces: [GQLPlace!]!
+  childSafetySummary: GQLChildSafetySummary!
+  photos(limit: Int! = 20): [GQLPhoto!]!
+  coverPhoto: GQLPhoto
+}
+
+type GQLQueuedPhoto {
+  photo: GQLPhoto!
+  reportReasons: [ReportReason!]!
+  viewUrl: String!
+}
+
+type GQLQueuedReview {
+  review: GQLReview!
+  reportReasons: [ReportReason!]!
+}
+
+type GQLReview {
+  id: ID!
+  placeId: ID!
+  authorId: ID
+  authorName: String
+  roleAtTime: UserRole!
+  safetyScore: Int!
+  tourismType: TourismType!
+  text: String
+  visitedOn: Date!
+  foodRating: Int
+  cleanlinessRating: Int
+  valueRating: Int
+  accessibilityRating: Int
+  transportRating: Int
+  moderationStatus: ModerationStatus!
+  moderationReason: String
+  upvoteCount: Int!
+  downvoteCount: Int!
+  myVote: Boolean
+  createdAt: DateTime!
+  photos: [GQLPhoto!]!
+}
+
+type GQLToken {
+  accessToken: String!
+  tokenType: String!
+}
+
+type GQLUser {
+  id: ID!
+  name: String!
+  role: UserRole!
+  reputationScore: Float!
+  isVerified: Boolean!
+  isModerator: Boolean!
+  createdAt: DateTime!
+}
+
+input LoginInput {
+  email: String!
+  password: String!
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_REVIEW
+}
+
+enum ModeratorDecision {
+  APPROVE
+  REJECT
+}
+
+type Mutation {
+  signUp(data: SignUpInput!): GQLToken!
+  login(data: LoginInput!): GQLToken!
+  createPlace(data: CreatePlaceInput!): GQLPlace!
+  setBoundary(placeId: UUID!, points: [PointInput!]): GQLPlace!
+  setCoverPhoto(placeId: UUID!, photoId: UUID): GQLPlace!
+  setParentPlace(placeId: UUID!, parentPlaceId: UUID): GQLPlace!
+  createReview(data: CreateReviewInput!): GQLReview!
+  voteReview(data: VoteInput!): GQLReview!
+  requestPhotoUpload(reviewId: UUID!, contentType: String!): GQLPhotoUpload!
+  confirmPhotoUpload(photoId: UUID!): GQLPhoto!
+  reportReview(reviewId: UUID!, reason: ReportReason!): Boolean!
+  reportPhoto(photoId: UUID!, reason: ReportReason!): Boolean!
+  moderateReview(reviewId: UUID!, decision: ModeratorDecision!, reason: String = null): GQLReview!
+  moderatePhoto(photoId: UUID!, decision: ModeratorDecision!, reason: String = null): GQLPhoto!
+  markNotificationRead(notificationId: UUID!): Boolean!
+}
+
+enum NotificationKind {
+  REVIEW_ON_YOUR_PLACE
+  REVIEW_REJECTED
+  PHOTO_REJECTED
+}
+
+enum PlaceKind {
+  PARK_RESERVE
+  CAMP_LODGE
+  HOTEL
+  RESTAURANT
+  BEACH
+  ATTRACTION
+  MARKET
+  VIEWPOINT
+  OTHER
+}
+
+input PointInput {
+  lat: Float!
+  lng: Float!
+}
+
+type Query {
+  me: GQLUser
+  place(placeId: ID!): GQLPlace
+  nearbyPlaces(lat: Float!, lng: Float!, radiusKm: Float! = 10, minSafetyScore: Float = null, tourismType: TourismType = null, aspectMinimums: [AspectMinimumInput!] = null, kinds: [PlaceKind!] = null, insidePlaceId: UUID = null, limit: Int! = 20, offset: Int! = 0): [GQLPlace!]!
+  placeReviews(placeId: ID!, limit: Int! = 20, offset: Int! = 0): [GQLReview!]!
+  myReviews(limit: Int! = 20): [GQLReview!]!
+  myPlaces: [GQLPlace!]!
+  suggestedParentPlaces(lat: Float!, lng: Float!): [GQLPlace!]!
+  possibleDuplicates(name: String!, lat: Float!, lng: Float!, parentPlaceId: UUID = null): [GQLPlace!]!
+  moderatorQueue(limit: Int! = 50, offset: Int! = 0): GQLModeratorQueue!
+  notifications(unreadOnly: Boolean! = false, limit: Int! = 50): [GQLNotification!]!
+}
+
+enum ReportReason {
+  SPAM
+  ABUSIVE
+  EXPLICIT
+  PERSONAL_INFO
+  OTHER
+}
+
+enum SafetyLabel {
+  SAFE
+  CAUTION
+  AVOID
+  UNRATED
+}
+
+input SignUpInput {
+  name: String!
+  email: String!
+  phone: String = null
+  role: UserRole!
+  password: String!
+}
+
+type Subscription {
+  reviewAddedToMyPlace(placeId: ID = null): GQLReview!
+  placeSecurityAlert(placeId: ID!): GQLPlace!
+}
+
+enum TourismType {
+  ADVENTURE
+  CULTURAL
+  NIGHTLIFE
+  FAMILY
+  NATURE
+  RELAXATION
+}
+
+scalar UUID
+
+enum UserRole {
+  TOURIST
+  TOUR_GUIDE
+  DRIVER
+}
+
+input VoteInput {
+  reviewId: UUID!
+  isUpvote: Boolean!
+}

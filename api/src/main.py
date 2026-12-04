@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
 
 from src.api.routers.auth import router as auth_router
@@ -11,6 +12,7 @@ from src.api.routers.places import router as places_router
 from src.api.routers.reviews import router as reviews_router
 from src.graphql.context import get_graphql_context
 from src.graphql.schema import schema as graphql_schema
+from src.settings import settings
 
 
 @asynccontextmanager
@@ -31,6 +33,15 @@ app = FastAPI(
         "Tourists, guides, and drivers leave reviews; place creators get notified."
     ),
     version="0.1.0",
+)
+
+# Browsers may call the API only from the web origins in CORS_ORIGINS. Tokens travel in the
+# Authorization header, not cookies, so no credentials mode.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # ── GraphQL (primary API for mobile clients) ─────────────────────────────────

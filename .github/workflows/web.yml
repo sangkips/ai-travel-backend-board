@@ -1,0 +1,91 @@
+name: Web
+
+# Runs once per change: on its PR into develop (see CLAUDE.md: never on pushes, never for main), plus a
+# weekly run on develop that catches new advisories against the runtime dependencies.
+# The browser tests need the whole API stack, so they run only on demand (Actions tab, "Run workflow").
+on:
+  pull_request:
+    branches:
+      - develop
+    types: [opened, synchronize, reopened]
+    paths: ['web/**', 'api/schema.graphql', 'Makefile', '.github/workflows/web.yml']
+  schedule:
+    - cron: '0 6 * * 1'  # Monday 06:00 UTC, like api.yml
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: Also run the browser tests (Playwright) against a full API stack
+        type: boolean
+        default: true
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Scheduled runs start on the default branch (main); the weekly check covers develop.
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate GraphQL types (from api/schema.graphql)
+        run: npm run codegen
+
+      - name: Typecheck, lint, format
+        run: npm run typecheck && npm run lint && npm run format:check
+
+      - name: Component tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      # Runtime dependencies only: what ships to browsers. Dev-tool advisories are reviewed by hand.
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch' && inputs.e2e
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies and Chromium
+        working-directory: web
+        run: npm ci && npx playwright install --with-deps chromium
+
+      - name: Browser tests against their own API stack
+        run: make web-e2e
+
+      - name: Keep the trace of a failed test
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: web/test-results
+          retention-days: 7

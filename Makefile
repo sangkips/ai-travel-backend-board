@@ -2,14 +2,15 @@
 #
 #   Whole stack  dev, staging, prod, up, down, ps, logs, build, rebuild   (docker-compose.yml; env=dev|staging|prod)
 #   Every app    test, lint, format, format-check, check-all, sync        (each app's own version)
-#   Per app      api-*  (later web-*, android-*)
+#   Per app      api-*, web-*  (later android-*)
 #   API ops      dev-buckets (inside the running s3); moderator, migrate-* (one-off container, env=)
 #
 # Env files live in api/ (api/.env.dev, api/.env.staging, api/.env.prod).
 
 .PHONY: dev staging prod up down ps logs build rebuild \
 	test lint format format-check check-all sync \
-	api-run api-test api-lint api-format api-format-check api-check-all api-sync api-install \
+	api-run api-test api-lint api-format api-format-check api-check-all api-sync api-install api-schema \
+	web-sync web-dev web-codegen web-test web-e2e web-check-all web-format web-build \
 	dev-buckets moderator \
 	migrate-create migrate-up migrate-down migrate-history migrate-current migrate-heads migrate-stamp migrate-reset \
 	migrate-create-env migrate-up-env migrate-down-env migrate-history-env
@@ -54,17 +55,17 @@ rebuild:
 	$(COMPOSE) up --build -d
 
 # ── Every app (add web-* / android-* prerequisites as those apps arrive) ────
-test: api-test
+test: api-test web-test
 
-lint: api-lint
+lint: api-lint web-check-all
 
-format: api-format
+format: api-format web-format
 
-format-check: api-format-check
+format-check: api-format-check web-check-all
 
-check-all: api-check-all
+check-all: api-check-all web-check-all
 
-sync: api-sync
+sync: api-sync web-sync
 
 # ── API (api/) ──────────────────────────────────────────────────────────────
 api-run:
@@ -85,11 +86,46 @@ api-format-check:
 api-check-all:
 	cd api && uv run ruff check . && uv run ruff format --check . && uv run pyright
 
+# The GraphQL schema the clients generate their types from (committed; a test fails if it's out of date).
+api-schema:
+	cd api && uv run python -m src.commands.export_schema > schema.graphql.tmp && mv schema.graphql.tmp schema.graphql
+
 api-sync:
 	cd api && uv venv --clear && uv pip install -r requirements-dev.txt
 
 api-install:
 	cd api && uv pip install -r requirements-dev.txt
+
+# ── Web (web/) ──────────────────────────────────────────────────────────────
+web-sync:
+	cd web && npm ci && npx playwright install chromium && npm run codegen
+
+# The dev server on :5173, proxying /graphql to the API from `make dev`.
+web-dev:
+	cd web && npm run dev
+
+# TypeScript types for the app's GraphQL operations, from api/schema.graphql.
+web-codegen:
+	cd web && npm run codegen
+
+web-test:
+	cd web && npm run codegen && npm test
+
+web-check-all:
+	cd web && npm run codegen && npm run typecheck && npm run lint && npm run format:check
+
+web-format:
+	cd web && npm run format
+
+web-build:
+	cd web && npm run codegen && npm run build
+
+# Browser tests against their own API stack (compose project safetrail-e2e, own volumes, API on :18000),
+# removed afterwards so runs never touch `make dev` data.
+WEB_E2E = ENVIRONMENT=dev ENV_FILE=web/e2e/api.env docker compose -p safetrail-e2e -f docker-compose.yml -f web/e2e/compose.e2e.yml
+web-e2e:
+	$(WEB_E2E) up -d --build --wait fastapi s3 && (cd web && npm run codegen && npx playwright test); \
+		status=$$?; $(WEB_E2E) down -v; exit $$status
 
 # Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
 dev-buckets:
