@@ -65,16 +65,23 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Install uv
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      # The requirements files don't pin versions, so the cache key also rolls weekly: otherwise an
+      # exact key match would keep restoring old downloads and never save the newer ones uv resolves.
+      - name: Note the cache week
+        id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
+      # uv pinned to the Dockerfile's version (and the action to a commit: tags can be moved). Its
+      # download cache, not the venv (the next step rebuilds that), is kept between runs, keyed on the
+      # requirements files and the week. A PR's later pushes reuse its first run's cache; caches saved on
+      # the default branch are shared with every PR once this workflow runs there.
+      - name: Install uv (with its download cache)
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
-          path: api/.venv
-          key: ${{ runner.os }}-uv-${{ hashFiles('api/requirements.txt', 'api/requirements-dev.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-uv-
+          version: '0.13.12'
+          enable-cache: true
+          cache-dependency-glob: 'api/requirements*.txt'
+          cache-suffix: ${{ steps.week.outputs.week }}
 
       - name: Install dependencies
         run: |
@@ -118,7 +125,7 @@ jobs:
       # misconfigurations. Fails the build on HIGH/CRITICAL; results are also
       # published to the GitHub Security tab as SARIF.
       - name: Trivy filesystem scan (deps, secrets, Dockerfile)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           scan-type: fs
           scan-ref: .  # the whole repo: compose, workflows and the other folders' files too
@@ -143,14 +150,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Cache Docker layers
-        uses: actions/cache@v4
-        with:
-          path: /tmp/.buildx-cache
-          key: ${{ runner.os }}-buildx-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-buildx-
-
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
@@ -159,14 +158,16 @@ jobs:
           push: false
           load: true  # load into the local daemon so Trivy can scan it
           tags: ai-travel-backend:latest
-          cache-from: type=local,src=/tmp/.buildx-cache
-          cache-to: type=local,dest=/tmp/.buildx-cache-new,mode=max
+          # GitHub's cache backend reuses unchanged layers instead of saving a new copy per commit,
+          # which would crowd the uv cache out of the repo's 10 GB cache limit.
+          cache-from: type=gha,scope=api-image
+          cache-to: type=gha,scope=api-image,mode=max
 
       # ── Security: scan the built image BEFORE any registry push ──────────
       # OS + language package vulnerabilities baked into the image layers.
       # unfixed CVEs (no upstream patch yet) are reported but don't fail.
       - name: Trivy image scan (vulnerabilities before push)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           scan-type: image
           image-ref: ai-travel-backend:latest
@@ -191,8 +192,3 @@ jobs:
       # A `docker/build-push-action` with `push: true` (gated on a registry
       # login + this job succeeding) would go here — the scans above ensure
       # nothing HIGH/CRITICAL reaches the registry.
-
-      - name: Move Docker cache
-        run: |
-          rm -rf /tmp/.buildx-cache
-          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
