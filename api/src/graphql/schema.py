@@ -20,6 +20,7 @@ from strawberry.types import Info
 from graphql import GraphQLError
 from src.events import place_security_channel, review_added_channel, subscribe
 from src.graphql.context import user_from_context
+from src.graphql.errors import user_message
 from src.models.enums import (
     Aspect,
     ModerationStatus,
@@ -647,7 +648,7 @@ class Query:
         try:
             queued = await _moderator_service(info).queue(user["user_id"], limit=limit, offset=offset)
         except PermissionError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLModeratorQueue(
             reviews=[
                 GQLQueuedReview(review=_gql_review(q.review), report_reasons=q.report_reasons) for q in queued.reviews
@@ -694,7 +695,7 @@ class Mutation:
                 )
             )
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLToken(access_token=token.access_token, token_type=token.token_type)
 
     @strawberry.mutation
@@ -704,7 +705,7 @@ class Mutation:
         try:
             token = await service.login(LoginSchema(email=data.email, password=data.password))
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLToken(access_token=token.access_token, token_type=token.token_type)
 
     @strawberry.mutation
@@ -727,7 +728,7 @@ class Mutation:
                 created_by_id=user["user_id"],
             )
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_place(place)
 
     @strawberry.mutation
@@ -740,7 +741,7 @@ class Mutation:
                 place_id, None if points is None else [(p.lat, p.lng) for p in points], user_id=user["user_id"]
             )
         except (PermissionError, ValueError) as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_place(place)
 
     @strawberry.mutation
@@ -750,7 +751,7 @@ class Mutation:
         try:
             await _moderator_service(info).set_cover_photo(user["user_id"], place_id, photo_id)
         except (PermissionError, ValueError) as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         place = await PlaceService(PlaceRepository(info.context["db"])).get_place(place_id, user["user_id"])
         if place is None:
             raise GraphQLError("Place not found")
@@ -769,7 +770,7 @@ class Mutation:
         try:
             place = await service.set_parent_place(place_id, parent_place_id, user_id=user["user_id"])
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_place(place)
 
     @strawberry.mutation
@@ -800,7 +801,7 @@ class Mutation:
                 author_role=user["role"],
             )
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_review(review)
 
     @strawberry.mutation
@@ -819,7 +820,7 @@ class Mutation:
                 data=VoteSchema(is_upvote=data.is_upvote),
             )
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_review(review)
 
     @strawberry.mutation
@@ -829,7 +830,7 @@ class Mutation:
         try:
             upload = await _photo_service(info).request_upload(review_id, content_type, user["user_id"])
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLPhotoUpload(photo_id=strawberry.ID(str(upload.photo_id)), upload_url=upload.upload_url)
 
     @strawberry.mutation
@@ -839,7 +840,7 @@ class Mutation:
         try:
             photo = await _photo_service(info).confirm_upload(photo_id, user["user_id"])
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_photo(photo)
 
     @strawberry.mutation
@@ -854,7 +855,7 @@ class Mutation:
         try:
             await _report_service(info).report_review(review_id, user["user_id"], ReportReason(reason))
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return True
 
     @strawberry.mutation
@@ -869,7 +870,7 @@ class Mutation:
         try:
             await _report_service(info).report_photo(photo_id, user["user_id"], ReportReason(reason))
         except ValueError as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return True
 
     @strawberry.mutation
@@ -887,7 +888,7 @@ class Mutation:
                 user["user_id"], review_id, ModeratorDecision(decision), reason
             )
         except (PermissionError, ValueError) as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_review(decided)
 
     @strawberry.mutation
@@ -905,7 +906,7 @@ class Mutation:
                 user["user_id"], photo_id, ModeratorDecision(decision), reason
             )
         except (PermissionError, ValueError) as exc:
-            raise GraphQLError(str(exc)) from exc
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_photo(decided)
 
     @strawberry.mutation
