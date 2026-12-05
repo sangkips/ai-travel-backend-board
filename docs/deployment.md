@@ -8,6 +8,10 @@ Since the monorepo move, the backend is in `api/`: its env files are `api/.env.d
 
 On a fresh Postgres volume, [`api/docker/postgres-init/20_create_databases.sh`](../api/docker/postgres-init/20_create_databases.sh) creates the `travel_staging` and `travel_prod` databases (with PostGIS) next to `travel`. The names are fixed in `POSTGRES_MULTIPLE_DATABASES` in docker-compose.yml; point each env file's `DATABASE_URL` at its one. It runs only when the volume is first created; on an existing volume, create a missing one with `CREATE DATABASE travel_staging;` then `CREATE EXTENSION postgis;` inside it. The old gitignored `init-db.sh/` folder is no longer used and can be deleted. `POSTGRES_PASSWORD` in `api/.env.<env>` sets the Postgres password only when that volume is first created (compose reads it from there); on an existing volume, change it with `ALTER USER travel PASSWORD '...'` and update `DATABASE_URL` to match.
 
+## Security fixes in the image
+
+The api image installs Debian's pending security fixes in a layer that `make` rebuilds once a day (it passes the date as `SECURITY_FIXES_DATE`; CI does the same and also pulls the newest base image). `make` doesn't pull the base image, so before a deploy run `docker compose build --pull` (from the repo root) to pick up the newest `python:3.13-slim` as well.
+
 ## Postgres extensions
 
 The database needs two extensions. Migrations create them with `CREATE EXTENSION IF NOT EXISTS`, which only works if the migration user may create extensions.

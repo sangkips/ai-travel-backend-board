@@ -28,6 +28,8 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
+      args:
+        SECURITY_FIXES_DATE: ${SECURITY_FIXES_DATE:-}  # the Makefile passes today: see api/Dockerfile
     ports:
       - ${SAFETRAIL_API_PORT:-8000}:8000  # host port; see SAFETRAIL_API_PORT in the Makefile
     environment:
@@ -52,6 +54,8 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
+      args:
+        SECURITY_FIXES_DATE: ${SECURITY_FIXES_DATE:-}  # the Makefile passes today: see api/Dockerfile
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-dev}
       - DOCKER_ENV=true
@@ -73,6 +77,8 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
+      args:
+        SECURITY_FIXES_DATE: ${SECURITY_FIXES_DATE:-}  # the Makefile passes today: see api/Dockerfile
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-dev}
       - DOCKER_ENV=true

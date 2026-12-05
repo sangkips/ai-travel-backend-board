@@ -27,7 +27,7 @@ env ?= dev
 SAFETRAIL_API_PORT ?= $(shell sed -n 's/^SAFETRAIL_API_PORT=\([0-9]*\).*/\1/p' api/.env.$(env) 2>/dev/null)
 override SAFETRAIL_API_PORT := $(or $(SAFETRAIL_API_PORT),8000)
 # (--env-file only if the file exists, so ps/logs/down/exec still work without it.)
-COMPOSE = SAFETRAIL_API_PORT=$(SAFETRAIL_API_PORT) ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
+COMPOSE = SAFETRAIL_API_PORT=$(SAFETRAIL_API_PORT) SECURITY_FIXES_DATE=$(shell date -u +%F) ENVIRONMENT=$(env) ENV_FILE=api/.env.$(env) docker compose $(if $(wildcard api/.env.$(env)),--env-file api/.env.$(env))
 
 dev:
 	$(MAKE) up env=dev
