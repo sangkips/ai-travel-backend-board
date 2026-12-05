@@ -4,7 +4,7 @@
  * whose elements land in the page, so tests find pins by role and name like any other button. The
  * real map is covered by a browser test (e2e/).
  */
-type Handler = (event: { originalEvent?: unknown }) => void;
+type Handler = (event: { originalEvent?: unknown; lngLat?: { lng: number; lat: number } }) => void;
 
 export const maps: FakeMap[] = [];
 
@@ -51,6 +51,13 @@ export class FakeMap {
   moveTo(lat: number, lng: number) {
     this.center = { lng, lat };
     for (const handler of this.handlers.get("moveend") ?? []) handler({ originalEvent: new MouseEvent("mouseup") });
+  }
+
+  /** What a user's click on the map does: "click" fires with where it landed. */
+  clickAt(lat: number, lng: number) {
+    for (const handler of this.handlers.get("click") ?? []) {
+      handler({ originalEvent: new MouseEvent("click"), lngLat: { lng, lat } });
+    }
   }
 
   /** What code moving the map does in MapLibre: "moveend" fires too, but without an originalEvent. */

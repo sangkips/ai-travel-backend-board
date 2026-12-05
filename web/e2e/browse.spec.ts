@@ -37,7 +37,7 @@ test("a Place near Nairobi shows on the real map and in the list, and opens its 
   await expect(
     page.getByRole("list", { name: "Places nearby" }).getByRole("link", { name: new RegExp(name) }),
   ).toBeVisible();
-  const pin = page.getByRole("region", { name: "Map" }).getByRole("button", { name: `${name}, Unrated` });
+  const pin = page.getByRole("region", { name: "Map of Places" }).getByRole("button", { name: `${name}, Unrated` });
   await expect(pin).toBeVisible();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   // The map draws its tiles in a web worker: a page that can't load it shows pins on a blank map.

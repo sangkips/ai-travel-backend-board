@@ -4,7 +4,7 @@ import { makeClient } from "@/apollo";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
 import type { MeQuery } from "@/gql/graphql";
-import { readToken, writeToken } from "./token";
+import { onSessionEnded, readToken, writeToken } from "./token";
 
 export const MeDocument = graphql(`
   query Me {
@@ -67,6 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [client],
   );
+
+  useEffect(() => onSessionEnded(() => signOut(SESSION_ENDED)), [signOut]);
 
   return (
     <ApolloProvider client={client}>

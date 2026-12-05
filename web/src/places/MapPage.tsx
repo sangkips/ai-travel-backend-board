@@ -114,6 +114,9 @@ export function MapPage() {
 
   return (
     <section className="flex flex-col gap-3">
+      <Link to="/places/new" className="self-end rounded bg-slate-900 px-3 py-1 text-sm text-white">
+        Add a Place
+      </Link>
       {inside && (
         <p className="text-sm">
           Searching inside {insideFound?.name ?? "a Place"}.{" "}
