@@ -30,3 +30,17 @@ export function writeToken(token: string | null): void {
 export function reloadToken(): void {
   current = stored();
 }
+
+type Listener = () => void;
+const sessionEndedListeners = new Set<Listener>();
+
+/** Tell the app the API no longer accepts the token (it answered "Authentication required"). */
+export function endSession(): void {
+  for (const listener of sessionEndedListeners) listener();
+}
+
+/** Run ``listener`` when the session ends; returns the unsubscribe function. */
+export function onSessionEnded(listener: Listener): () => void {
+  sessionEndedListeners.add(listener);
+  return () => sessionEndedListeners.delete(listener);
+}

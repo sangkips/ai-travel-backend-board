@@ -1,0 +1,344 @@
+import { act, screen, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import { maps } from "@/test/fakeMaplibre";
+import { renderApp } from "@/test/renderApp";
+import { api, server } from "@/test/server";
+
+const NEW_ID = "00000000-0000-4000-8000-0000000000c1";
+const MARA = "00000000-0000-4000-8000-0000000000b1";
+const TRIANGLE = "00000000-0000-4000-8000-0000000000b3";
+const me = { id: "u1", name: "Amina Otieno", role: "TOURIST", isModerator: false };
+
+/** Signed in, with nothing suggested and no Possible Duplicates unless a test says otherwise. */
+function signedIn() {
+  localStorage.setItem("safetrail.token", "token-1");
+  server.use(
+    api.query("Me", () => HttpResponse.json({ data: { me } })),
+    api.query("SuggestedParentPlaces", () => HttpResponse.json({ data: { suggestedParentPlaces: [] } })),
+    api.query("PossibleDuplicates", () => HttpResponse.json({ data: { possibleDuplicates: [] } })),
+    api.query("Place", () => HttpResponse.json({ data: { place: null } })),
+  );
+}
+
+describe("adding a Place", () => {
+  it("asks a signed-out visitor to sign in first", async () => {
+    renderApp("/places/new");
+
+    expect(await screen.findByRole("link", { name: "Sign in to add a Place" })).toHaveAttribute("href", "/sign-in");
+  });
+
+  it("doesn't ask a visitor with a stored token to sign in while their sign-in can't be checked", async () => {
+    localStorage.setItem("safetrail.token", "token-1");
+    server.use(api.query("Me", () => HttpResponse.error()));
+    renderApp("/places/new");
+
+    await screen.findByRole("status"); // the problem checking sign-in
+    expect(screen.queryByRole("link", { name: "Sign in to add a Place" })).not.toBeInTheDocument();
+  });
+
+  it("adds a Place where you drop the pin, and opens it", async () => {
+    signedIn();
+    const created: unknown[] = [];
+    server.use(
+      api.mutation("CreatePlace", ({ variables }) => {
+        created.push(variables.data);
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    await expect.poll(() => router.state.location.pathname).toBe(`/places/${NEW_ID}`);
+    expect(created).toEqual([
+      { name: "Uhuru Park", lat: -1.289, lng: 36.816, kind: "ATTRACTION", parentPlaceId: null },
+    ]);
+  });
+
+  it("shows the new Place on the map you go back to", async () => {
+    signedIn();
+    let added = false;
+    const searched: number[] = [];
+    const uhuru = {
+      id: NEW_ID,
+      name: "Uhuru Park",
+      kind: "ATTRACTION",
+      lat: -1.289,
+      lng: 36.816,
+      safetyLabel: "UNRATED",
+      distanceKm: 0.2,
+    };
+    server.use(
+      api.query("NearbyPlaces", ({ variables }) => {
+        searched.push(variables.radiusKm);
+        return HttpResponse.json({ data: { nearbyPlaces: added ? [uhuru] : [] } });
+      }),
+      api.mutation("CreatePlace", () => {
+        added = true;
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user, router } = renderApp("/");
+    await screen.findByRole("region", { name: "Map of Places" });
+    // The loaded map has searched what's in view (its radius reaches the view's corner, not the 10 km start).
+    await expect.poll(() => searched.some((radiusKm) => radiusKm !== 10)).toBe(true);
+    await user.click(screen.getByRole("link", { name: "Add a Place" }));
+    await screen.findByRole("heading", { name: "Add a Place" });
+    await screen.findByRole("region", { name: "Map of Places" });
+    act(() => maps.at(-1)!.clickAt(-1.289, 36.816));
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await expect.poll(() => router.state.location.pathname).toBe(`/places/${NEW_ID}`);
+
+    await user.click(screen.getByRole("link", { name: "SafeTrail" }));
+
+    const list = await screen.findByRole("list", { name: "Places nearby" });
+    expect(await within(list).findByText("Uhuru Park")).toBeInTheDocument();
+  });
+
+  it("lists the new Place among its Parent Place's Child Places", async () => {
+    signedIn();
+    let added = false;
+    const mara = {
+      id: MARA,
+      name: "Maasai Mara",
+      kind: "PARK_RESERVE",
+      safetyLabel: "UNRATED",
+      totalReviews: 0,
+      aspects: [],
+      coverPhoto: null,
+      photos: [],
+      parentPlace: null,
+      childSafetySummary: { safe: 0, caution: 0, avoid: 0, unrated: 1 },
+    };
+    server.use(
+      api.query("SuggestedParentPlaces", () =>
+        HttpResponse.json({ data: { suggestedParentPlaces: [{ id: MARA, name: "Maasai Mara" }] } }),
+      ),
+      api.query("Place", ({ variables }) =>
+        HttpResponse.json({
+          data: {
+            place:
+              variables.placeId === MARA
+                ? { ...mara, childPlaces: added ? [{ id: NEW_ID, name: "Buffalo Camp", safetyLabel: "UNRATED" }] : [] }
+                : null,
+          },
+        }),
+      ),
+      api.query("PlaceReviews", () => HttpResponse.json({ data: { placeReviews: [] } })),
+      api.mutation("CreatePlace", () => {
+        added = true;
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user, router } = renderApp(`/places/${MARA}`);
+    await screen.findByRole("heading", { name: "Maasai Mara" });
+    await act(() => router.navigate("/places/new"));
+    await screen.findByRole("region", { name: "Map of Places" });
+    act(() => maps.at(-1)!.clickAt(-1.45, 35.05));
+    await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
+    await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Camp/Lodge");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await expect.poll(() => router.state.location.pathname).toBe(`/places/${NEW_ID}`);
+
+    await act(() => router.navigate(`/places/${MARA}`));
+
+    const inside = await screen.findByRole("list", { name: "Child Places" });
+    expect(within(inside).getByRole("link", { name: /Buffalo Camp/ })).toHaveAttribute("href", `/places/${NEW_ID}`);
+  });
+
+  it("asks for a pin before adding", async () => {
+    signedIn();
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Click the map to drop a pin where the Place is");
+  });
+
+  it("offers the Places whose Boundary covers the pin as its Parent Place, and adds it inside the one chosen", async () => {
+    signedIn();
+    const asked: unknown[] = [];
+    const created: { parentPlaceId: string | null }[] = [];
+    server.use(
+      api.query("SuggestedParentPlaces", ({ variables }) => {
+        asked.push({ lat: variables.lat, lng: variables.lng });
+        return HttpResponse.json({
+          data: {
+            suggestedParentPlaces: [
+              { id: TRIANGLE, name: "Mara Triangle" },
+              { id: MARA, name: "Maasai Mara" },
+            ],
+          },
+        });
+      }),
+      api.mutation("CreatePlace", ({ variables }) => {
+        created.push(variables.data);
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    expect(await screen.findByRole("radio", { name: "Not inside another Place" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Inside Maasai Mara" }));
+    await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Camp/Lodge");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    await expect.poll(() => created.length).toBe(1);
+    expect(created[0]!.parentPlaceId).toBe(MARA);
+    expect(asked.at(-1)).toEqual({ lat: -1.45, lng: 35.05 });
+  });
+
+  it("drops a chosen Parent Place that no longer covers the moved pin", async () => {
+    signedIn();
+    const created: { parentPlaceId: string | null }[] = [];
+    server.use(
+      api.query("SuggestedParentPlaces", ({ variables }) =>
+        HttpResponse.json({
+          data: { suggestedParentPlaces: variables.lat < -1.4 ? [{ id: MARA, name: "Maasai Mara" }] : [] },
+        }),
+      ),
+      api.mutation("CreatePlace", ({ variables }) => {
+        created.push(variables.data);
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
+
+    act(() => maps[0]!.clickAt(-1.29, 36.82)); // now in Nairobi, outside the Mara
+    await expect.poll(() => screen.queryByRole("radio", { name: "Inside Maasai Mara" })).toBeNull();
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    await expect.poll(() => created.length).toBe(1);
+    expect(created[0]!.parentPlaceId).toBeNull();
+  });
+
+  it("keeps the chosen Parent Place while the suggestions for a moved pin load", async () => {
+    signedIn();
+    const created: { parentPlaceId: string | null }[] = [];
+    let answerMovedPin = () => {};
+    const movedPinAnswered = new Promise<void>((resolve) => (answerMovedPin = resolve));
+    server.use(
+      api.query("SuggestedParentPlaces", async ({ variables }) => {
+        if (variables.lat !== -1.45) await movedPinAnswered;
+        return HttpResponse.json({ data: { suggestedParentPlaces: [{ id: MARA, name: "Maasai Mara" }] } });
+      }),
+      api.mutation("CreatePlace", ({ variables }) => {
+        created.push(variables.data);
+        return HttpResponse.json({ data: { createPlace: { id: NEW_ID } } });
+      }),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
+    await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Camp/Lodge");
+
+    act(() => maps[0]!.clickAt(-1.46, 35.06)); // nudged, still inside the Mara
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    answerMovedPin();
+    await screen.findByRole("radio", { name: "Inside Maasai Mara" });
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    await expect.poll(() => created.length).toBeGreaterThan(0);
+    expect(created).toEqual([expect.objectContaining({ parentPlaceId: MARA })]);
+  });
+
+  it("says so when the Parent Places for the pin can't be found", async () => {
+    signedIn();
+    server.use(api.query("SuggestedParentPlaces", () => HttpResponse.error()));
+    renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.45, 35.05));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Parent Place/);
+  });
+
+  it("shows Possible Duplicates for the name and pin before you add it", async () => {
+    signedIn();
+    const DUPLICATE = "00000000-0000-4000-8000-0000000000d1";
+    const asked: unknown[] = [];
+    server.use(
+      api.query("PossibleDuplicates", ({ variables }) => {
+        asked.push(variables);
+        return HttpResponse.json({
+          data: {
+            possibleDuplicates:
+              variables.name === "Buffalo Camp"
+                ? [{ id: DUPLICATE, name: "Buffalo Camp Mara", safetyLabel: "SAFE" }]
+                : [],
+          },
+        });
+      }),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
+
+    const duplicates = await screen.findByRole("list", { name: "This may already be on SafeTrail" });
+    expect(duplicates).toContainElement(screen.getByRole("link", { name: /Buffalo Camp Mara/ }));
+    expect(screen.getByRole("link", { name: /Buffalo Camp Mara/ })).toHaveAttribute("href", `/places/${DUPLICATE}`);
+    expect(asked.at(-1)).toEqual({ name: "Buffalo Camp", lat: -1.45, lng: 35.05, parentPlaceId: null });
+    expect(screen.getByRole("button", { name: "Add Place" })).toBeEnabled(); // it only suggests
+  });
+
+  it("signs you out when the API says your session has ended", async () => {
+    signedIn();
+    server.use(
+      api.mutation("CreatePlace", () =>
+        HttpResponse.json({ data: null, errors: [{ message: "Authentication required" }] }),
+      ),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Your session has ended. Sign in again.");
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("shows why the API refused the Place", async () => {
+    // Regression guard (mutation-verified): the form reports createPlace's error.
+    signedIn();
+    server.use(
+      api.mutation("CreatePlace", () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'You\'ve already added a Place called "Uhuru Park"' }] }),
+      ),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent('You\'ve already added a Place called "Uhuru Park"');
+  });
+});

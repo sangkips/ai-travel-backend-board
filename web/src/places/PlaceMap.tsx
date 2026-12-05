@@ -38,10 +38,18 @@ export interface View extends LatLng {
  * The map, with a pin per Place coloured by its Safety Label. It moves to `center` when that changes
  * (the start: Nairobi, or the user's location), and reports what's in view after every move.
  */
-export function PlaceMap(props: { center: LatLng; pins: Pin[]; onSelect(id: string): void; onMove(view: View): void }) {
+export function PlaceMap(props: {
+  center: LatLng;
+  pins: Pin[];
+  onSelect(id: string): void;
+  onMove(view: View): void;
+  /** Clicking the map picks a point (adding a Place); `picked` shows it as a pin. */
+  onPick?(point: LatLng): void;
+  picked?: LatLng | null;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
-  const { onSelect, onMove } = props;
+  const { onSelect, onMove, onPick } = props;
 
   useEffect(() => {
     if (!container.current) return;
@@ -92,5 +100,30 @@ export function PlaceMap(props: { center: LatLng; pins: Pin[]; onSelect(id: stri
     return () => markers.forEach((marker) => marker.remove());
   }, [props.pins, onSelect]);
 
-  return <div ref={container} role="region" aria-label="Map" className="h-[60vh] w-full rounded border" />;
+  useEffect(() => {
+    const current = map.current;
+    if (!current || !onPick) return;
+    const pick = (event: { lngLat: { lat: number; lng: number } }) =>
+      onPick({ lat: event.lngLat.lat, lng: event.lngLat.lng });
+    current.on("click", pick);
+    return () => {
+      current.off("click", pick);
+    };
+  }, [onPick]);
+
+  const picked = props.picked;
+  useEffect(() => {
+    const current = map.current;
+    if (!current || !picked) return;
+    const element = document.createElement("div");
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", "New Place pin");
+    element.className = "h-5 w-5 rounded-full border-2 border-white bg-indigo-600 shadow";
+    const marker = new Marker({ element }).setLngLat([picked.lng, picked.lat]).addTo(current);
+    return () => {
+      marker.remove();
+    };
+  }, [picked]);
+
+  return <div ref={container} role="region" aria-label="Map of Places" className="h-[60vh] w-full rounded border" />;
 }

@@ -77,7 +77,7 @@ describe("a location that arrives late", () => {
       geolocation: { getCurrentPosition: (ok: PositionCallback) => (deliver = ok) }, // permission prompt still open
     });
     renderApp("/");
-    await screen.findByRole("region", { name: "Map" });
+    await screen.findByRole("region", { name: "Map of Places" });
 
     act(() => maps[0]!.moveTo(-4.3, 39.58)); // the user pans to Diani
     act(() => deliver({ coords: { latitude: -1.4061, longitude: 35.0089 } } as GeolocationPosition));
@@ -92,7 +92,7 @@ describe("a location that arrives late", () => {
       geolocation: { getCurrentPosition: (ok: PositionCallback) => (deliver = ok) },
     });
     renderApp("/");
-    await screen.findByRole("region", { name: "Map" }); // the page centres it (MapLibre fires "moveend" too)
+    await screen.findByRole("region", { name: "Map of Places" }); // the page centres it (MapLibre fires "moveend" too)
 
     act(() => deliver({ coords: { latitude: -1.4061, longitude: 35.0089 } } as GeolocationPosition));
 
@@ -108,7 +108,7 @@ describe("the map's pins", () => {
     );
     const { user, router } = renderApp("/");
 
-    const map = await screen.findByRole("region", { name: "Map" });
+    const map = await screen.findByRole("region", { name: "Map of Places" });
     const pin = await within(map).findByRole("button", { name: "Buffalo Camp, Safe" });
     expect(within(map).getByRole("button", { name: "City Market, Caution" })).toBeInTheDocument();
 
@@ -281,5 +281,13 @@ describe("while a new search loads", () => {
     expect(screen.getByRole("link", { name: /Buffalo Camp/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Buffalo Camp, Safe" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /City Market/ })).toBeInTheDocument();
+  });
+});
+
+describe("from the map", () => {
+  it("you can go to add a Place", async () => {
+    renderApp("/");
+
+    expect(await screen.findByRole("link", { name: "Add a Place" })).toHaveAttribute("href", "/places/new");
   });
 });
