@@ -1,0 +1,92 @@
+import { Map as MapLibreMap, Marker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useEffect, useRef } from "react";
+import type { SafetyLabel } from "@/gql/graphql";
+import { distanceKm, type LatLng } from "./geo";
+import { SAFETY_LABEL_TEXT } from "./labels";
+
+// OpenStreetMap tiles from OpenFreeMap: no account or API key (web/PLAN.md).
+const STYLE = "https://tiles.openfreemap.org/styles/liberty";
+
+const PIN_COLOUR: Record<SafetyLabel, string> = {
+  SAFE: "bg-emerald-600",
+  CAUTION: "bg-amber-500",
+  AVOID: "bg-red-600",
+  UNRATED: "bg-slate-400",
+};
+
+export interface Pin {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  safetyLabel: SafetyLabel;
+}
+
+/** What's in view: its centre, and the distance from there to a corner (a search radius covering it). */
+export interface View extends LatLng {
+  radiusKm: number;
+  /** The user moved the map (a gesture), rather than the page. */
+  byUser: boolean;
+}
+
+/**
+ * The map, with a pin per Place coloured by its Safety Label. It moves to `center` when that changes
+ * (the start: Nairobi, or the user's location), and reports what's in view after every move.
+ */
+export function PlaceMap(props: { center: LatLng; pins: Pin[]; onSelect(id: string): void; onMove(view: View): void }) {
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<MapLibreMap | null>(null);
+  const { onSelect, onMove } = props;
+
+  useEffect(() => {
+    if (!container.current) return;
+    const created = new MapLibreMap({
+      container: container.current,
+      style: STYLE,
+      center: [props.center.lng, props.center.lat],
+      zoom: 12,
+    });
+    map.current = created;
+    // MapLibre fires "moveend" for moves made by code too; only a gesture's carries its originalEvent.
+    const reportView = (event: { originalEvent?: unknown }) => {
+      const center = created.getCenter();
+      const corner = created.getBounds().getNorthEast();
+      onMove({
+        lat: center.lat,
+        lng: center.lng,
+        radiusKm: distanceKm(center, corner),
+        byUser: Boolean(event.originalEvent),
+      });
+    };
+    created.on("moveend", reportView);
+    return () => {
+      created.off("moveend", reportView);
+      created.remove();
+      map.current = null;
+    };
+    // Created once; later centre changes come from the user moving it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const { lat, lng } = props.center;
+  useEffect(() => {
+    map.current?.setCenter([lng, lat]);
+  }, [lat, lng]);
+
+  useEffect(() => {
+    const current = map.current;
+    if (!current) return;
+    const markers = props.pins.map((pin) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.setAttribute("aria-label", `${pin.name}, ${SAFETY_LABEL_TEXT[pin.safetyLabel]}`);
+      element.className = `h-4 w-4 rounded-full border-2 border-white shadow ${PIN_COLOUR[pin.safetyLabel]}`;
+      element.addEventListener("click", () => onSelect(pin.id));
+      return new Marker({ element }).setLngLat([pin.lng, pin.lat]).addTo(current);
+    });
+    return () => markers.forEach((marker) => marker.remove());
+  }, [props.pins, onSelect]);
+
+  return <div ref={container} role="region" aria-label="Map" className="h-[60vh] w-full rounded border" />;
+}

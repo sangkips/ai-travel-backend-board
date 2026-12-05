@@ -69,6 +69,8 @@ Built (2026-12-04). Notes: signing out on an "Authentication required" error mov
 - Place page (`place`): Safety Label and each Aspect's average and rating count, Cover Photo, Gallery, Parent Place and Child Places with their Safety summary; its Reviews come from the separate `placeReviews` query (Approved ones newest first, plus your own in any status), paged with `limit`/`offset`.
 - Add a Place: drop a pin; before submitting, show Possible Duplicates (`possibleDuplicates`) and suggested Parent Places (`suggestedParentPlaces`); then `createPlace`.
 
+Split in two (2026-12-05). **W2a browse is built**: the map (geolocation, else Nairobi; moving it searches the visible area, radius = centre to corner), the list, Kind and Aspect-minimum filters, searching inside a Place (`/?inside=<id>`), and the Place page with Cover Photo, Gallery, Parent and Child Places, and Reviews ten at a time (your own unpublished ones show their Moderation Status). **W2b** remains: adding a Place (pin, Possible Duplicates, suggested Parent Places), and signing out on "Authentication required".
+
 ### W3 Reviews & Photos
 
 - Write a Review (`createReview`): Safety required, Food, Cleanliness, Value, Accessibility, Transport optional; Tourism Type, visit date, text. Show its Moderation Status, and the reason when Rejected.
