@@ -77,6 +77,10 @@ Split in two (2026-12-05). **W2a browse is built**: the map (geolocation, else N
 - Add Photos to your Review: request, PUT, confirm; show each Photo's status. Bucket CORS (local and R2) lands here.
 - Vote on Reviews (`voteReview`); My Reviews (`myReviews`); notifications (`notifications`, `markNotificationRead`), including why something was Rejected.
 
+Split in two (2026-12-05). **W3a Reviews**: write a Review on its own page (`/places/:id/review`, linked from the Place page; back to the Place page afterwards, where your Review shows its Moderation Status), vote, My Reviews, notifications. **W3b Photos**: add Photos to your Review, each Photo's status, bucket CORS, and the browser test with the worker and S3. Seams for W3a: component tests, plus one browser test (sign up, add a Place, write a Review, see its Moderation Status).
+
+**W3a is built** (2026-12-05): the Review form (Safety and Tourism Type required; the other Aspects can stay "Not rated"; the visit day defaults to today), Helpful / Not helpful Votes on other people's Approved Reviews (a Vote already cast can't be cast again, only changed), My Reviews (`/my-reviews`), and notifications (`/notifications`, with the unread count in the header and "Mark as read"). API side: `Review.placeName`, loaded with the Place loader (one query per list), so My Reviews names each Place.
+
 ### W4 Moderation
 
 - Report a Review or Photo (`reportReview`, `reportPhoto`) with a reason.

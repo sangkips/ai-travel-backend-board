@@ -1,13 +1,15 @@
-import { useQuery } from "@apollo/client/react";
+import { useMutation, useQuery } from "@apollo/client/react";
 import { useState } from "react";
+import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
-import type { ModerationStatus } from "@/gql/graphql";
+import { formatDay, ModerationNote } from "@/reviews/parts";
 
 const PlaceReviewsDocument = graphql(`
   query PlaceReviews($placeId: ID!, $limit: Int!, $offset: Int!) {
     placeReviews(placeId: $placeId, limit: $limit, offset: $offset) {
       id
+      authorId
       authorName
       roleAtTime
       safetyScore
@@ -15,6 +17,20 @@ const PlaceReviewsDocument = graphql(`
       visitedOn
       moderationStatus
       moderationReason
+      upvoteCount
+      downvoteCount
+      myVote
+    }
+  }
+`);
+
+const VoteReviewDocument = graphql(`
+  mutation VoteReview($data: VoteInput!) {
+    voteReview(data: $data) {
+      id
+      upvoteCount
+      downvoteCount
+      myVote
     }
   }
 `);
@@ -26,6 +42,7 @@ const PAGE = 10;
  * Render it keyed by the Place, so paging state never carries over to another Place.
  */
 export function PlaceReviews({ placeId }: { placeId: string }) {
+  const { me } = useAuth();
   const { data, error, fetchMore } = useQuery(PlaceReviewsDocument, {
     variables: { placeId, limit: PAGE, offset: 0 },
   });
@@ -77,6 +94,15 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
             </p>
             {review.text && <p>{review.text}</p>}
             <ModerationNote status={review.moderationStatus} reason={review.moderationReason} />
+            {me && review.authorId !== me.id ? (
+              <Votes review={review} />
+            ) : (
+              review.moderationStatus === "APPROVED" && (
+                <p className="mt-1 text-xs text-slate-600">
+                  Helpful {review.upvoteCount} · Not helpful {review.downvoteCount}
+                </p>
+              )
+            )}
           </li>
         ))}
       </ul>
@@ -94,24 +120,47 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
   );
 }
 
-/** Only your own Reviews come back unpublished: say where they stand (GLOSSARY.md: Moderation Status). */
-function ModerationNote({ status, reason }: { status: ModerationStatus; reason?: string | null }) {
-  if (status === "APPROVED") return null;
-  const text =
-    status === "REJECTED"
-      ? `Rejected: ${reason ?? "it broke the rules"}`
-      : status === "NEEDS_REVIEW"
-        ? "Waiting for a Moderator: only you can see it"
-        : "Pending: only you can see it";
-  return <p className="mt-1 text-xs font-medium text-amber-800">{text}</p>;
-}
+/** Helpful / Not helpful (GLOSSARY.md: Vote). A Vote already cast can't be cast again, only changed. */
+function Votes({
+  review,
+}: {
+  review: { id: string; upvoteCount: number; downvoteCount: number; myVote?: boolean | null };
+}) {
+  const [vote, { loading }] = useMutation(VoteReviewDocument);
+  const [error, setError] = useState<string | null>(null);
 
-/** "1 Nov 2026" for an ISO date ("2026-11-01"), as the visitor's own day (no time zone shift). */
-function formatDay(isoDate: string): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(year!, month! - 1, day!).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  async function cast(isUpvote: boolean) {
+    setError(null);
+    try {
+      await vote({ variables: { data: { reviewId: review.id, isUpvote } } });
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  }
+
+  const button = (isUpvote: boolean, text: string, count: number) => {
+    const pressed = review.myVote === isUpvote;
+    return (
+      <button
+        type="button"
+        aria-pressed={pressed}
+        disabled={loading || pressed}
+        onClick={() => void cast(isUpvote)}
+        className="rounded border px-2 py-0.5 text-xs aria-pressed:bg-slate-900 aria-pressed:text-white"
+      >
+        {text} ({count})
+      </button>
+    );
+  };
+  return (
+    <div className="mt-1 flex items-center gap-2">
+      {button(true, "Helpful", review.upvoteCount)}
+      {button(false, "Not helpful", review.downvoteCount)}
+      {error && (
+        <span role="alert" className="text-xs text-red-800">
+          {error}
+        </span>
+      )}
+    </div>
+  );
 }

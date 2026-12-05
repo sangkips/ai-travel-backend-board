@@ -147,6 +147,7 @@ type GQLReview {
   downvoteCount: Int!
   myVote: Boolean
   createdAt: DateTime!
+  placeName: String!
   photos: [GQLPhoto!]!
 }
 

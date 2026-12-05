@@ -218,6 +218,13 @@ class GQLReview:
     created_at: datetime
 
     @strawberry.field
+    async def place_name(self, info: Info) -> str:
+        """The name of the Place reviewed (batched with the other Reviews' Places: one query per list)."""
+        place = await info.context["place_loaders"].place.load(uuid.UUID(self.place_id))
+        assert place is not None  # a Review is deleted with its Place (ON DELETE CASCADE)
+        return place.name
+
+    @strawberry.field
     async def photos(self, info: Info) -> list[GQLPhoto]:
         """The Review's Approved Photos; its author also sees their others, with each one's Moderation Status."""
         photos = await info.context["place_loaders"].review_photos.load(uuid.UUID(self.id))

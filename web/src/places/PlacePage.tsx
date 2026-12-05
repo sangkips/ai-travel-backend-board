@@ -139,6 +139,9 @@ export function PlacePage() {
           </Link>
         </section>
       )}
+      <Link to={`/places/${place.id}/review`} className="self-start rounded bg-slate-900 px-3 py-2 text-sm text-white">
+        Write a Review
+      </Link>
       <PlaceReviews key={place.id} placeId={place.id} />
     </article>
   );
