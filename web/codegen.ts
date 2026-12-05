@@ -8,7 +8,12 @@ const config: CodegenConfig = {
     "src/gql/": {
       preset: "client",
       presetConfig: { fragmentMasking: false },
-      config: { useTypeImports: true, enumsAsTypes: true },
+      config: {
+        useTypeImports: true,
+        enumsAsTypes: true,
+        // The API's custom scalars arrive as strings: ISO dates and times, and UUIDs.
+        scalars: { Date: "string", DateTime: "string", UUID: "string" },
+      },
     },
   },
   ignoreNoDocuments: true,
