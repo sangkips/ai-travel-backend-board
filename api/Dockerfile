@@ -2,11 +2,6 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-# Pending Debian security fixes for the base image's packages.
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
-
 # uv from its official image (pinned), so pip isn't needed even to build.
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
 
@@ -17,6 +12,15 @@ RUN uv pip install --system --no-cache -r requirements.txt
 # Nothing at runtime uses pip; removing it (and ensurepip's bundled copy) drops the old libraries it vendors.
 RUN python -m pip uninstall -y pip \
     && rm -rf "$(python -c 'import ensurepip, os; print(os.path.dirname(ensurepip.__file__))')"
+
+# Pending Debian security fixes for the base image's packages. A cached layer would keep the fixes of the day
+# it was built, so builds pass the date (CI and the Makefile do): a new day reruns this and the layers after it,
+# which are cheap; the dependency install above stays cached.
+ARG SECURITY_FIXES_DATE=
+RUN echo "Debian security fixes as of ${SECURITY_FIXES_DATE:-the cached build}" \
+    && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy the application code
 COPY src ./src

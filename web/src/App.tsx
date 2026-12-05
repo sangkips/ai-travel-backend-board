@@ -6,6 +6,9 @@ import { Layout } from "@/Layout";
 import { AddPlacePage } from "@/places/AddPlacePage";
 import { MapPage } from "@/places/MapPage";
 import { PlacePage } from "@/places/PlacePage";
+import { MyReviewsPage } from "@/reviews/MyReviewsPage";
+import { NotificationsPage } from "@/reviews/NotificationsPage";
+import { WriteReviewPage } from "@/reviews/WriteReviewPage";
 
 export const routes: RouteObject[] = [
   {
@@ -14,6 +17,9 @@ export const routes: RouteObject[] = [
       { index: true, element: <MapPage /> },
       { path: "places/new", element: <AddPlacePage /> },
       { path: "places/:placeId", element: <PlacePage /> },
+      { path: "places/:placeId/review", element: <WriteReviewPage /> },
+      { path: "my-reviews", element: <MyReviewsPage /> },
+      { path: "notifications", element: <NotificationsPage /> },
       { path: "sign-in", element: <SignInPage /> },
       { path: "sign-up", element: <SignUpPage /> },
     ],

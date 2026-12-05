@@ -1,5 +1,6 @@
 import { Link, Outlet } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
+import { NotificationsLink } from "@/reviews/NotificationsPage";
 
 export function Layout() {
   const { me, notice, hasToken, problem, signOut } = useAuth();
@@ -12,6 +13,8 @@ export function Layout() {
         <nav className="flex items-center gap-3 text-sm">
           {me ? (
             <>
+              <Link to="/my-reviews">My Reviews</Link>
+              <NotificationsLink />
               <span>{me.name}</span>
               {me.isModerator && (
                 <span className="rounded bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-900">Moderator</span>

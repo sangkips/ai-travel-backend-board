@@ -61,6 +61,7 @@ describe("a Place's page", () => {
   it("lists its Reviews ten at a time", async () => {
     const review = (n: number) => ({
       id: `r${n}`,
+      authorId: `u${n + 100}`,
       authorName: `Reviewer ${n}`,
       roleAtTime: "TOURIST",
       safetyScore: 4,
@@ -68,6 +69,9 @@ describe("a Place's page", () => {
       visitedOn: "2026-11-01",
       moderationStatus: "APPROVED",
       moderationReason: null,
+      upvoteCount: 0,
+      downvoteCount: 0,
+      myVote: null,
     });
     const offsets: number[] = [];
     server.use(
@@ -94,11 +98,15 @@ describe("a Place's page", () => {
   it("shows the Moderation Status of your own Reviews that aren't public yet", async () => {
     const mine = {
       id: "r1",
+      authorId: "u1",
       authorName: "Me",
       roleAtTime: "TOURIST",
       safetyScore: 2,
       text: "Call 0712 345 678",
       visitedOn: "2026-11-01",
+      upvoteCount: 0,
+      downvoteCount: 0,
+      myVote: null,
     };
     answer(buffaloCamp, [
       { ...mine, moderationStatus: "REJECTED", moderationReason: "Contains a phone number" },
@@ -166,6 +174,7 @@ describe("a Place's page", () => {
 
 const review = (n: number) => ({
   id: `r${n}`,
+  authorId: `u${n + 100}`,
   authorName: `Reviewer ${n}`,
   roleAtTime: "TOURIST",
   safetyScore: 4,
@@ -173,6 +182,9 @@ const review = (n: number) => ({
   visitedOn: "2026-11-01",
   moderationStatus: "APPROVED",
   moderationReason: null,
+  upvoteCount: 0,
+  downvoteCount: 0,
+  myVote: null,
 });
 /** A Place with ``total`` Reviews, served in pages by offset. */
 function reviewsOf(total: number, onPage?: (offset: number) => void) {

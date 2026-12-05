@@ -134,6 +134,8 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
           format: sarif
+          # SARIF reports every severity; without this, any finding (e.g. a MEDIUM) fails the gate too.
+          limit-severities-for-sarif: true
           output: trivy-fs.sarif
 
       - name: Upload filesystem scan to Security tab
@@ -150,11 +152,17 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Today's date (reruns the image's security-fixes layer once a day)
+        id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
           context: api
           file: api/Dockerfile
+          pull: true  # the latest base image, with its own security fixes
+          build-args: SECURITY_FIXES_DATE=${{ steps.today.outputs.date }}
           push: false
           load: true  # load into the local daemon so Trivy can scan it
           tags: ai-travel-backend:latest
@@ -176,6 +184,8 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           format: sarif
+          # SARIF reports every severity; without this, any finding (e.g. a MEDIUM) fails the gate too.
+          limit-severities-for-sarif: true
           output: trivy-image.sarif
 
       - name: Upload image scan to Security tab
