@@ -1,8 +1,13 @@
 # Overrides for the browser tests' API stack (docker compose -p safetrail-e2e -f docker-compose.yml -f
-# web/e2e/compose.e2e.yml): only the API and S3 are published, on ports clear of `make dev`.
+# web/e2e/compose.e2e.yml): only the API and S3 are published, on ports clear of `make dev`. Upload URLs are
+# signed for one S3 address, so the browser and the containers both reach S3 as s3.e2e.test:18333: here it
+# points at the host (whose published 18333 is S3), and playwright.config.ts maps it to 127.0.0.1 in Chromium.
 services:
   fastapi:
     ports: !override ["18000:8000"]
+    extra_hosts: ["s3.e2e.test:host-gateway"]
+  worker:
+    extra_hosts: ["s3.e2e.test:host-gateway"]
   s3:
     ports: !override ["18333:8333"]
   postgres:
