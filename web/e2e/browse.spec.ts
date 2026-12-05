@@ -26,6 +26,11 @@ test("a Place near Nairobi shows on the real map and in the list, and opens its 
     signUp.accessToken,
   );
 
+  const mapErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") mapErrors.push(message.text());
+  });
+
   // No location permission: the map opens over Nairobi.
   await page.goto("/");
 
@@ -34,7 +39,10 @@ test("a Place near Nairobi shows on the real map and in the list, and opens its 
   ).toBeVisible();
   const pin = page.getByRole("region", { name: "Map" }).getByRole("button", { name: `${name}, Unrated` });
   await expect(pin).toBeVisible();
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible(); // the real map drew
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  // The map draws its tiles in a web worker: a page that can't load it shows pins on a blank map.
+  await page.waitForTimeout(1000);
+  expect(mapErrors.filter((e) => e.includes("Worker"))).toEqual([]);
 
   await pin.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();

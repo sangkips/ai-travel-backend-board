@@ -88,5 +88,8 @@ export class FakeMarker {
   }
 }
 
+/** No worker to point at in tests. */
+export function setWorkerUrl() {}
+
 // The names the app imports (maplibre-gl 6 has named exports only).
 export { FakeMap as Map, FakeMarker as Marker };

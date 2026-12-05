@@ -1,9 +1,13 @@
-import { Map as MapLibreMap, Marker } from "maplibre-gl";
+import { Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre draws tiles in a web worker shipped as its own file: Vite serves it, and this says where.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef } from "react";
 import type { SafetyLabel } from "@/gql/graphql";
 import { distanceKm, type LatLng } from "./geo";
 import { SAFETY_LABEL_TEXT } from "./labels";
+
+setWorkerUrl(workerUrl);
 
 // OpenStreetMap tiles from OpenFreeMap: no account or API key (web/PLAN.md).
 const STYLE = "https://tiles.openfreemap.org/styles/liberty";
