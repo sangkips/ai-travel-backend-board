@@ -134,6 +134,8 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
           format: sarif
+          # SARIF reports every severity; without this, any finding (e.g. a MEDIUM) fails the gate too.
+          limit-severities-for-sarif: true
           output: trivy-fs.sarif
 
       - name: Upload filesystem scan to Security tab
@@ -182,6 +184,8 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           format: sarif
+          # SARIF reports every severity; without this, any finding (e.g. a MEDIUM) fails the gate too.
+          limit-severities-for-sarif: true
           output: trivy-image.sarif
 
       - name: Upload image scan to Security tab
