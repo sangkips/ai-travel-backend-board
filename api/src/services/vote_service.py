@@ -45,6 +45,8 @@ class VoteService:
         # Check for an existing vote to determine reputation delta
         existing = await self._votes.get_vote(review_id, voter_id)
         was_upvote_before = existing.is_upvote if existing else None
+        if was_upvote_before == data.is_upvote:
+            return ReviewOut.from_review(review, my_vote=data.is_upvote)  # already cast: counts once
 
         await self._votes.upsert(review_id, voter_id, data.is_upvote)
 
