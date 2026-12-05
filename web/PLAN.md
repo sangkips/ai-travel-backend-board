@@ -81,6 +81,8 @@ Split in two (2026-12-05). **W3a Reviews**: write a Review on its own page (`/pl
 
 **W3a is built** (2026-12-05): the Review form (Safety and Tourism Type required; the other Aspects can stay "Not rated"; the visit day defaults to today), Helpful / Not helpful Votes on other people's Approved Reviews (a Vote already cast can't be cast again, only changed), My Reviews (`/my-reviews`), and notifications (`/notifications`, with the unread count in the header and "Mark as read"). API side: `Review.placeName`, loaded with the Place loader (one query per list), so My Reviews names each Place.
 
+W3b (agreed 2026-12-05): Photos are picked on the Review form (uploaded right after the Review is posted) or added later from My Reviews, which shows each Photo's status (Pending, Approved, or Rejected with the reason). Seams: component tests (MSW answers GraphQL and the PUT to the presigned URL) and one browser test with the worker running, uploading a real image. In that test the S3 stand-in has one name, `s3.e2e.test`, for the browser and the containers alike (Docker `extra_hosts`, a Chromium host-resolver rule), since upload URLs are signed for one address. **W3b is built** (2026-12-05): uploads go one at a time after the Review is posted (the form can't post it again meanwhile); one failing doesn't stop the others, and the page then says which and why, pointing to My Reviews. Over 10 MB or more than 10 Photos (Rejected ones don't count) is refused before anything is sent. R2's CORS rule is in `docs/deployment.md`.
+
 ### W4 Moderation
 
 - Report a Review or Photo (`reportReview`, `reportPhoto`) with a reason.

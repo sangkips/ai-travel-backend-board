@@ -8,7 +8,16 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: { baseURL: "http://localhost:5174", trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Photo uploads go to S3 as s3.e2e.test (see e2e/compose.e2e.yml): here, the host's published port.
+        launchOptions: { args: ["--host-resolver-rules=MAP s3.e2e.test 127.0.0.1"] },
+      },
+    },
+  ],
   webServer: {
     command: "npx vite --port 5174 --strictPort",
     url: "http://localhost:5174",

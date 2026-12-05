@@ -156,6 +156,7 @@ describe("writing a Review", () => {
       ...mine,
       placeId: PLACE,
       placeName: "Buffalo Camp",
+      photos: [],
     };
     server.use(
       api.query("MyReviews", () => HttpResponse.json({ data: { myReviews: written ? [myReview] : [] } })),

@@ -128,11 +128,21 @@ web-format:
 web-build:
 	cd web && npm run codegen && npm run build
 
-# Browser tests against their own API stack (compose project safetrail-e2e, own volumes, API on :18000),
-# removed afterwards so runs never touch `make dev` data.
+# Browser tests against their own API stack (compose project safetrail-e2e, own volumes, API on :18000, S3 on
+# :18333, with the worker screening Photos), removed afterwards so runs never touch `make dev` data. The photo
+# buckets are created once S3's filer answers (it starts a moment after the container).
 WEB_E2E = ENVIRONMENT=dev ENV_FILE=web/e2e/api.env docker compose -p safetrail-e2e -f docker-compose.yml -f web/e2e/compose.e2e.yml
 web-e2e:
-	$(WEB_E2E) up -d --build --wait fastapi s3 && (cd web && npm run codegen && npx playwright test); \
+	$(WEB_E2E) up -d --build --wait fastapi s3 worker \
+		&& for b in safetrail-incoming safetrail-photos; do \
+			for try in $$(seq 1 30); do \
+				echo "s3.bucket.create -name $$b" | $(WEB_E2E) exec -T s3 weed shell >/dev/null 2>&1; \
+				echo "s3.bucket.list" | $(WEB_E2E) exec -T s3 weed shell 2>/dev/null | grep -q "$$b" && break; \
+				sleep 1; \
+			done; \
+		done \
+		&& echo "s3.bucket.list" | $(WEB_E2E) exec -T s3 weed shell 2>/dev/null | grep -c safetrail- | grep -qx 2 \
+		&& (cd web && npm run codegen && npx playwright test); \
 		status=$$?; $(WEB_E2E) down -v; exit $$status
 
 # Create the photo buckets in the local S3 stand-in (docker compose service `s3`).
