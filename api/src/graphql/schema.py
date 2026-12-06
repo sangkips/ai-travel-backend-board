@@ -19,7 +19,7 @@ from strawberry.types import Info
 
 from graphql import GraphQLError
 from src.events import place_security_channel, review_added_channel, subscribe
-from src.graphql.context import user_from_context
+from src.graphql.context import event_session, user_from_context
 from src.graphql.errors import user_message
 from src.models.enums import (
     Aspect,
@@ -951,11 +951,11 @@ class Mutation:
 
 
 # ---------------------------------------------------------------------------
-# SUBSCRIPTION RESOLVERS (placeholder — enable in v2 with Redis pub/sub)
+# SUBSCRIPTION RESOLVERS (Valkey pub/sub, src/events.py)
 # ---------------------------------------------------------------------------
 @strawberry.type
 class Subscription:
-    """Real-time subscriptions (stubbed; wire to Valkey pub/sub in v2)."""
+    """Real-time subscriptions over Valkey pub/sub; each event's fields use a session of their own."""
 
     @strawberry.subscription
     async def review_added_to_my_place(
@@ -974,7 +974,8 @@ class Subscription:
             review = ReviewOut(**payload)
             if place_id is not None and str(review.place_id) != str(place_id):
                 continue
-            yield _gql_review(review)
+            async with event_session(info.context):
+                yield _gql_review(review)
 
     @strawberry.subscription
     async def place_security_alert(
@@ -986,7 +987,8 @@ class Subscription:
         _subscription_user(info)  # require authentication
         channel = place_security_channel(place_id)
         async for payload in subscribe(info.context["valkey"], channel):
-            yield _gql_place(PlaceOut(**payload))
+            async with event_session(info.context):
+                yield _gql_place(PlaceOut(**payload))
 
 
 # ---------------------------------------------------------------------------
