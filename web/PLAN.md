@@ -99,6 +99,8 @@ W4b (agreed 2026-12-06): the API's `boundary` field ships first, in its own PR (
 
 W4b built (web): a Place tools section on the Place page; the Boundary editor at `/places/:id/boundary`; "Make Photo N the Cover Photo" under each Gallery Photo and "Use the automatic Cover Photo" (the API doesn't say whether the Cover was chosen, so it's offered whenever there is one); Parent Place choices are the Places whose Boundary covers this one (never the Place or its Child Places; deeper descendants are refused by the API with its message), plus its current Parent, or none. The third Report takes a Review off the reporter's page too, along with its thanks: W5's Report page can confirm instead.
 
+W4c (agreed 2026-12-06): component tests (MSW `api.subscription`) plus one browser test (the Discoverer is told live). Built: an app-wide "New Review of {Place}" banner (dismissable) that also refreshes notifications and that Place; on an open Place page the Safety Label updates live with "Safety Label changed: now …". Both only for signed-in visitors (the API requires it). The API now lets `CORS_ORIGINS` open subscriptions (Strawberry refused other origins), and the Vite proxy passes the API's own Origin.
+
 ## Not in this plan
 
 Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).

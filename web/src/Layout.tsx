@@ -1,5 +1,6 @@
 import { Link, Outlet } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
+import { NewReviewNotice } from "@/live/NewReviewNotice";
 import { NotificationsLink } from "@/reviews/NotificationsPage";
 
 export function Layout() {
@@ -37,6 +38,7 @@ export function Layout() {
           {notice ?? problem}
         </p>
       )}
+      <NewReviewNotice />
       <main className="p-4">
         <Outlet />
       </main>

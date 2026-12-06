@@ -1,6 +1,6 @@
 import os
 from typing import Literal
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse, urlsplit, urlunparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -87,6 +87,7 @@ class Settings(BaseSettings):
                 f"SECRET_KEY must be a random value of at least {MIN_SECRET_KEY_BYTES} bytes in staging and prod"
                 " (openssl rand -hex 32)"
             )
+        self.cors_origins  # noqa: B018  (refuse a malformed CORS_ORIGINS at startup, with a clear message)
         if self.MODERATION_PROVIDER == "fake" and self.ENVIRONMENT in ("staging", "prod"):
             raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini in staging/prod")
         if self.MODERATION_PROVIDER == "gemini" and not (self.GEMINI_API_KEY and self.GEMINI_MODEL):
@@ -94,14 +95,26 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        """CORS_ORIGINS as a list."""
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        """CORS_ORIGINS as a list of web origins (also the WebSocket origins allowed to open subscriptions)."""
+        return [_web_origin(entry.strip()) for entry in self.CORS_ORIGINS.split(",") if entry.strip()]
 
     model_config = SettingsConfigDict(
         env_file=get_env_file(),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+
+def _web_origin(entry: str) -> str:
+    """``scheme://host[:port]`` from a CORS_ORIGINS entry (a trailing slash is dropped), or "*"; else ValueError."""
+    if entry == "*":
+        return entry
+    parts = urlsplit(entry)
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.path not in ("", "/") or parts.query:
+        raise ValueError(
+            f"CORS_ORIGINS lists web origins (scheme://host[:port], no path), comma-separated: not {entry!r}"
+        )
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 settings = Settings()

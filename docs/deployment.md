@@ -59,7 +59,7 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
 
 ## Web origins (CORS)
 
-Browsers may call the API only from the web origins listed in `CORS_ORIGINS` in `api/.env.<env>` (comma-separated, e.g. `https://app.example.com`). Empty, the default, allows none: fine locally, where the web dev server proxies to the API, but a deployed web app on its own domain needs its origin listed. Build that web app with `VITE_API_URL` set to the API's GraphQL URL (e.g. `VITE_API_URL=https://api.example.com/graphql make web-build`); unset, it calls `/graphql` on its own origin.
+Browsers may call the API only from the web origins listed in `CORS_ORIGINS` in `api/.env.<env>` (comma-separated, e.g. `https://app.example.com`). The same list decides which web origins may open live updates (GraphQL subscriptions over a WebSocket on `/graphql`): a page on any other origin is refused. A reverse proxy or load balancer in front of the API must pass WebSocket upgrades through on `/graphql` (`Upgrade` and `Connection` headers, and a read timeout longer than 30 seconds, the web app's keep-alive ping; a connection stays open while a visitor has the app open). Each `CORS_ORIGINS` entry must be an origin, `scheme://host[:port]` with no path: the API refuses to start otherwise, naming the entry. Empty, the default, allows none: fine locally, where the web dev server proxies to the API, but a deployed web app on its own domain needs its origin listed. Build that web app with `VITE_API_URL` set to the API's GraphQL URL (e.g. `VITE_API_URL=https://api.example.com/graphql make web-build`); unset, it calls `/graphql` on its own origin.
 
 ## Signing key
 
