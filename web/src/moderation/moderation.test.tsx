@@ -41,7 +41,8 @@ describe("the Moderator Queue", () => {
 
     const reviews = await screen.findByRole("list", { name: "Reviews that Need Review" });
     const item = within(reviews).getByRole("listitem");
-    expect(item).toHaveTextContent("Brian Kiprop on Buffalo Camp");
+    expect(item).toHaveTextContent("Buffalo Camp");
+    expect(item).toHaveTextContent("Brian Kiprop · Safety");
     expect(item).toHaveTextContent("Call me on 0712 345 678 for a tour");
     expect(item).toHaveTextContent("Reported 3 times: Spam (2), Personal info");
   });

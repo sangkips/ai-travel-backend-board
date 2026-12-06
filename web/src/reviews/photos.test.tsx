@@ -121,7 +121,10 @@ describe("adding Photos to a Review", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Your Review is posted, but trail.jpg couldn't be added");
-    expect(within(alert).getByRole("link", { name: "My Reviews" })).toHaveAttribute("href", "/my-reviews");
+    expect(within(alert).getByRole("link", { name: "your Reviews on Your activity" })).toHaveAttribute(
+      "href",
+      "/activity?tab=reviews",
+    );
     expect(screen.queryByRole("button", { name: "Post Review" })).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/places/${PLACE}/review`);
     expect(steps.filter((step) => step === "review")).toHaveLength(1);
@@ -451,6 +454,30 @@ describe("adding Photos to a Review", () => {
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         /^gate\.jpg couldn't be added: Something went wrong\. Check your connection and try again\.$/,
+      );
+    });
+
+    it("still says why a Photo couldn't be added after you looked at another tab meanwhile", async () => {
+      signedIn();
+      let fail = () => {};
+      server.use(
+        myReviews(reviewWith([])),
+        api.mutation("RequestPhotoUpload", async () => {
+          await new Promise<void>((resolve) => (fail = resolve));
+          return HttpResponse.json({ data: null, errors: [{ message: "Photos must be JPEG, PNG or WebP" }] });
+        }),
+      );
+      const { user } = renderApp("/activity?tab=reviews");
+      await user.upload(await screen.findByLabelText("Add Photos to your Review of Buffalo Camp"), jpeg("gate.jpg"));
+      const tabs = screen.getByRole("navigation", { name: "Activity" });
+
+      await user.click(within(tabs).getByRole("link", { name: "Notifications" }));
+      await screen.findByRole("list", { name: "Notifications" });
+      fail();
+      await user.click(within(tabs).getByRole("link", { name: "Reviews" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "gate.jpg couldn't be added: Photos must be JPEG, PNG or WebP.",
       );
     });
 

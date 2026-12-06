@@ -32,7 +32,7 @@ test("a reviewer's Photo is uploaded to storage, screened by the worker, and pub
   await expect(page.getByRole("heading", { name: place, exact: true })).toBeVisible();
 
   // The worker strips the Photo's metadata, makes a thumbnail, and the (fake) Automated Check approves it.
-  await page.getByRole("link", { name: "My Reviews" }).click();
+  await page.getByRole("link", { name: "Activity" }).click();
   const photo = page
     .getByRole("list", { name: `Photos of your Review of ${place}` })
     .getByRole("img", { name: `Photo of ${place}` });

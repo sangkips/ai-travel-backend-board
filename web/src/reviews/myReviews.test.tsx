@@ -44,7 +44,7 @@ describe("My Reviews", () => {
     );
     const { user } = renderApp("/");
 
-    await user.click(await screen.findByRole("link", { name: "My Reviews" }));
+    await user.click(await screen.findByRole("link", { name: "Activity" }));
 
     const list = await screen.findByRole("list", { name: "My Reviews" });
     const [camp, market] = within(list).getAllByRole("listitem");
@@ -58,7 +58,7 @@ describe("My Reviews", () => {
   it("asks a signed-out visitor to sign in first", async () => {
     renderApp("/my-reviews");
 
-    expect(await screen.findByRole("link", { name: "Sign in to see your Reviews" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Sign in to see your activity" })).toHaveAttribute(
       "href",
       "/sign-in",
     );
@@ -70,7 +70,7 @@ describe("My Reviews", () => {
     renderApp("/my-reviews");
 
     await screen.findByRole("status"); // the problem checking sign-in
-    expect(screen.queryByRole("link", { name: "Sign in to see your Reviews" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in to see your activity" })).not.toBeInTheDocument();
   });
 
   it("shows where each Review stands now when you open it again", async () => {
@@ -96,7 +96,7 @@ describe("My Reviews", () => {
     await user.click(screen.getByRole("link", { name: "SafeTrail" }));
 
     status = "REJECTED"; // meanwhile, the Automated Check decided
-    await user.click(await screen.findByRole("link", { name: "My Reviews" }));
+    await user.click(await screen.findByRole("link", { name: "Activity" }));
 
     expect(await screen.findByText("Rejected: Contains a phone number")).toBeInTheDocument();
   });

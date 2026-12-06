@@ -33,7 +33,7 @@ test("a visitor writes a Review of a Place they added, and sees it published onc
   const reviews = page.getByRole("list", { name: "Reviews" });
   await expect(reviews.getByText("Shady trails, rangers at the gate")).toBeVisible();
 
-  await page.getByRole("link", { name: "My Reviews" }).click();
+  await page.getByRole("link", { name: "Activity" }).click();
   const mine = page.getByRole("list", { name: "My Reviews" });
   await expect(mine.getByRole("link", { name: place })).toBeVisible();
   await expect(async () => {
