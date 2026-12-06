@@ -25,6 +25,7 @@ const MyReviewsDocument = graphql(`
         thumbnailUrl
         moderationStatus
         moderationReason
+        isPublished
       }
     }
   }
@@ -93,19 +94,27 @@ function ReviewPhotos({
 }: {
   placeName: string;
   reviewStatus: ModerationStatus;
-  photos: { id: string; thumbnailUrl: string; moderationStatus: ModerationStatus; moderationReason?: string | null }[];
+  photos: {
+    id: string;
+    thumbnailUrl: string;
+    moderationStatus: ModerationStatus;
+    moderationReason?: string | null;
+    isPublished: boolean;
+  }[];
 }) {
   return (
     <ul aria-label={`Photos of your Review of ${placeName}`} className="mt-2 flex flex-wrap gap-2">
       {photos.map((photo) => (
         <li key={photo.id} className="text-xs">
-          {photo.moderationStatus === "APPROVED" && reviewStatus === "APPROVED" ? (
+          {photo.isPublished && photo.moderationStatus === "APPROVED" && reviewStatus === "APPROVED" ? (
             <img src={photo.thumbnailUrl} alt={`Photo of ${placeName}`} className="h-20 w-20 rounded object-cover" />
           ) : (
             <span className="flex h-20 w-28 items-center rounded-md border border-line bg-card px-2 text-caution-ink">
-              {photo.moderationStatus === "APPROVED"
-                ? "Approved: shown once your Review is"
-                : photoStatusText(photo.moderationStatus, photo.moderationReason)}
+              {photo.moderationStatus !== "APPROVED"
+                ? photoStatusText(photo.moderationStatus, photo.moderationReason)
+                : reviewStatus === "APPROVED"
+                  ? "Approved: being published" // decided, but its files aren't public yet
+                  : "Approved: shown once your Review is"}
             </span>
           )}
         </li>

@@ -62,10 +62,10 @@ class PlaceRepository:
         result = await self.db.execute(select(Place).where(Place.id == place_id))
         return result.scalar_one_or_none()
 
-    async def get_by_creator(self, user_id: uuid.UUID) -> list[Place]:
-        """Return all places added by a specific user."""
+    async def get_by_creator(self, user_id: uuid.UUID, limit: int | None = None) -> list[Place]:
+        """Return the places added by a specific user, newest first (at most ``limit``, if given)."""
         result = await self.db.execute(
-            select(Place).where(Place.created_by_id == user_id).order_by(Place.created_at.desc())
+            select(Place).where(Place.created_by_id == user_id).order_by(Place.created_at.desc()).limit(limit)
         )
         return list(result.scalars().all())
 

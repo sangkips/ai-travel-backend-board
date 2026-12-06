@@ -2,7 +2,7 @@
 
 import httpx
 
-from tests.gql import create_place, data, review, sign_up
+from tests.gql import create_place, data, gql, review, sign_up
 
 
 async def test_each_of_my_reviews_names_its_place(client: httpx.AsyncClient):
@@ -30,3 +30,12 @@ async def test_place_names_are_loaded_in_one_query(client: httpx.AsyncClient, st
 
     assert len(d["myReviews"]) == 3
     assert len([s for s in statements if "FROM places" in s]) == 1
+
+
+async def test_my_reviews_refuses_a_limit_outside_one_to_fifty(client: httpx.AsyncClient):
+    token = await sign_up(client)
+
+    for limit in (-1, 0, 51):
+        body = await gql(client, f"{{ myReviews(limit: {limit}) {{ id }} }}", token=token)
+
+        assert body["errors"][0]["message"] == "limit must be between 1 and 50"

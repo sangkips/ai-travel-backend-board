@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.enums import ModerationStatus, PhotoFiles
@@ -83,7 +83,7 @@ class PhotoRepository:
         return updated.scalar_one_or_none() is not None
 
     async def get_visible_for_update(self, photo_id: uuid.UUID) -> Photo | None:
-        """A Photo anyone may see (it and its Review Approved), locked until the transaction ends; else None."""
+        """A Photo anyone may see (as in ``gallery_of``), locked until the transaction ends; else None."""
         stmt = (
             select(Photo)
             .join(Review, Review.id == Photo.review_id)
@@ -91,6 +91,7 @@ class PhotoRepository:
                 Photo.id == photo_id,
                 Photo.moderation_status == ModerationStatus.APPROVED,
                 Review.moderation_status == ModerationStatus.APPROVED,
+                Photo.files_at == PhotoFiles.PUBLIC,
             )
             .with_for_update(of=Photo)
             .execution_options(populate_existing=True)
@@ -222,7 +223,10 @@ class PhotoRepository:
         return list(rows.scalars())
 
     async def gallery_of(self, place_ids: list[uuid.UUID], limit: int) -> dict[uuid.UUID, list[Photo]]:
-        """Each Place's ``limit`` newest visible Photos (Approved, on an Approved Review), in one query."""
+        """Each Place's ``limit`` newest visible Photos, in one query.
+
+        Visible: Approved, on an Approved Review, with its files public.
+        """
         newest_first = (
             func.row_number().over(partition_by=Photo.place_id, order_by=Photo.created_at.desc()).label("position")
         )
@@ -233,6 +237,8 @@ class PhotoRepository:
                 Photo.place_id.in_(place_ids),
                 Photo.moderation_status == ModerationStatus.APPROVED,
                 Review.moderation_status == ModerationStatus.APPROVED,
+                # Decisions commit before the files move: until they're public, their URLs don't load.
+                Photo.files_at == PhotoFiles.PUBLIC,
             )
             .subquery()
         )
@@ -250,8 +256,8 @@ class PhotoRepository:
     async def covers_of(self, place_ids: list[uuid.UUID]) -> dict[uuid.UUID, Photo]:
         """Each Place's cover, in one query.
 
-        The visible Photo a Moderator chose; otherwise the visible Photo from the highest-voted Review,
-        newest first on ties.
+        The visible Photo (as in ``gallery_of``) a Moderator chose; otherwise the visible Photo from the
+        highest-voted Review, newest first on ties.
         """
         rows = await self.db.execute(
             select(Photo)
@@ -261,6 +267,7 @@ class PhotoRepository:
                 Photo.place_id.in_(place_ids),
                 Photo.moderation_status == ModerationStatus.APPROVED,
                 Review.moderation_status == ModerationStatus.APPROVED,
+                Photo.files_at == PhotoFiles.PUBLIC,
             )
             .order_by(
                 Photo.place_id,
@@ -275,8 +282,11 @@ class PhotoRepository:
     async def on_reviews(
         self, review_ids: list[uuid.UUID], viewer_id: uuid.UUID | None
     ) -> dict[uuid.UUID, list[Photo]]:
-        """Each Review's Photos, oldest first, in one query: Approved ones, plus the viewer's own in any status."""
-        visible = Photo.moderation_status == ModerationStatus.APPROVED
+        """Each Review's Photos, oldest first, in one query.
+
+        Visible ones (Approved, with files public) and the viewer's own in any status.
+        """
+        visible = and_(Photo.moderation_status == ModerationStatus.APPROVED, Photo.files_at == PhotoFiles.PUBLIC)
         if viewer_id is not None:
             visible = or_(visible, Photo.author_id == viewer_id)
         rows = await self.db.execute(

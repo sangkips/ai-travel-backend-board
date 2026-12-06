@@ -274,3 +274,22 @@ async def test_a_place_needs_a_name_that_is_not_just_spaces(client: httpx.AsyncC
     )
 
     assert body["errors"][0]["message"] == "A Place needs a name"
+
+
+async def test_my_places_lists_the_newest_ones_up_to_a_limit(client: httpx.AsyncClient):
+    token = await sign_up(client)
+    oldest, middle, newest = [await create_place(client, token) for _ in range(3)]
+
+    d = await data(client, "{ myPlaces(limit: 2) { id } }", token=token)
+
+    assert [p["id"] for p in d["myPlaces"]] == [newest, middle]
+    assert oldest not in str(d)
+
+
+async def test_my_places_refuses_a_limit_outside_one_to_fifty(client: httpx.AsyncClient):
+    token = await sign_up(client)
+
+    for limit in (0, 51):
+        body = await gql(client, f"{{ myPlaces(limit: {limit}) {{ id }} }}", token=token)
+
+        assert body["errors"][0]["message"] == "limit must be between 1 and 50"

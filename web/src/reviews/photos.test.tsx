@@ -278,6 +278,7 @@ describe("adding Photos to a Review", () => {
       thumbnailUrl: `http://photos.test/thumbnails/${id}`,
       moderationStatus,
       moderationReason,
+      isPublished: moderationStatus === "APPROVED",
     });
     server.use(
       api.query("MyReviews", () =>
@@ -381,6 +382,7 @@ describe("adding Photos to a Review", () => {
       thumbnailUrl: `http://photos.test/t/${id}`,
       moderationStatus,
       moderationReason: moderationStatus === "REJECTED" ? "Blurry" : null,
+      isPublished: false, // the Reviews here aren't public, so neither are their Photos' files
     });
     const myReviews = (review: object) =>
       api.query("MyReviews", () => HttpResponse.json({ data: { myReviews: [review] } }));
@@ -440,6 +442,16 @@ describe("adding Photos to a Review", () => {
       const photos = await screen.findByRole("list", { name: "Photos of your Review of Buffalo Camp" });
       expect(photos).toHaveTextContent("Approved: shown once your Review is");
       expect(within(photos).queryByRole("img")).not.toBeInTheDocument(); // its files aren't public yet
+    });
+
+    it("shows an Approved Photo as being published until its files are public", async () => {
+      signedIn();
+      server.use(myReviews(reviewWith([photo("ph1", "APPROVED")])));
+      renderApp("/my-reviews");
+
+      const photos = await screen.findByRole("list", { name: "Photos of your Review of Buffalo Camp" });
+      expect(photos).toHaveTextContent("Approved: being published");
+      expect(within(photos).queryByRole("img")).not.toBeInTheDocument(); // its thumbnail wouldn't load yet
     });
 
     it("says a Photo couldn't be added when the connection drops, in one sentence", async () => {
