@@ -75,10 +75,10 @@ function ReportControl({
     }
   }
 
-  if (sent) return <p className="mt-1 text-xs text-slate-600">Reported. Thanks for telling us.</p>;
+  if (sent) return <p className="mt-1 text-xs text-muted">Reported. Thanks for telling us.</p>;
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-1 text-xs text-slate-600 underline">
+      <button type="button" onClick={() => setOpen(true)} className="mt-1 text-xs text-muted underline">
         {label}
       </button>
     );
@@ -89,7 +89,7 @@ function ReportControl({
         <select
           value={reason}
           onChange={(event) => setReason(event.target.value as ReportReason)}
-          className="rounded border px-1"
+          className="rounded-md border border-line bg-card px-1"
         >
           {(Object.keys(REPORT_REASON_TEXT) as ReportReason[]).map((value) => (
             <option key={value} value={value}>
@@ -98,11 +98,16 @@ function ReportControl({
           ))}
         </select>
       </label>
-      <button type="button" disabled={loading} onClick={() => void send()} className="rounded border px-2 py-0.5">
+      <button
+        type="button"
+        disabled={loading}
+        onClick={() => void send()}
+        className="rounded-md border border-line bg-card px-2 py-0.5"
+      >
         Send Report
       </button>
       {error && (
-        <span role="alert" className="text-red-800">
+        <span role="alert" className="text-avoid">
           {error}
         </span>
       )}

@@ -55,16 +55,16 @@ function Notifications() {
     <section className="mx-auto flex max-w-2xl flex-col gap-2">
       <h1 className="text-xl font-semibold">Notifications</h1>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {errorMessage(error)}
         </p>
       )}
-      {data && notifications.length === 0 && <p className="text-sm text-slate-600">Nothing yet.</p>}
+      {data && notifications.length === 0 && <p className="text-sm text-muted">Nothing yet.</p>}
       <ul aria-label="Notifications" className="flex flex-col gap-2">
         {notifications.map((notification) => (
           <li
             key={notification.id}
-            className={`rounded border px-3 py-2 text-sm ${notification.isRead ? "text-slate-600" : "font-medium"}`}
+            className={`rounded-md border border-line bg-card px-3 py-2 text-sm ${notification.isRead ? "text-muted" : "font-medium"}`}
           >
             <Message notification={notification} />
             {!notification.isRead && <MarkRead id={notification.id} />}
@@ -134,12 +134,12 @@ function MarkRead({ id }: { id: string }) {
         type="button"
         disabled={loading}
         onClick={() => void mark()}
-        className="rounded border px-2 py-0.5 text-xs font-normal"
+        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs font-normal"
       >
         Mark as read
       </button>
       {error && (
-        <span role="alert" className="text-xs text-red-800">
+        <span role="alert" className="text-xs text-avoid">
           {error}
         </span>
       )}
@@ -151,5 +151,21 @@ function MarkRead({ id }: { id: string }) {
 export function NotificationsLink() {
   const { data } = useQuery(NotificationsDocument);
   const unread = data?.notifications.filter((n) => !n.isRead).length ?? 0;
-  return <Link to="/notifications">{unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}</Link>;
+  const name = unread > 0 ? `Notifications (${unread} unread)` : "Notifications";
+  // Phones show a bell and the count, to fit the header; the name is the same everywhere.
+  return (
+    <Link to="/notifications" aria-label={name} className="flex items-center gap-1">
+      <span aria-hidden="true" className="hidden sm:inline">
+        {name}
+      </span>
+      <span aria-hidden="true" className="flex items-center gap-1 sm:hidden">
+        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0" />
+        </svg>
+        {unread > 0 && (
+          <span className="rounded-full bg-lime px-1.5 text-xs font-medium text-forest-950">{unread}</span>
+        )}
+      </span>
+    </Link>
+  );
 }

@@ -4,7 +4,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
 import type { Aspect, PlaceKind } from "@/gql/graphql";
-import { ASPECT_TEXT, PLACE_KIND_TEXT, SAFETY_LABEL_TEXT } from "./labels";
+import { ASPECT_TEXT, PLACE_KIND_TEXT } from "./labels";
+import { SafetyBadge, SafetyLegend } from "./SafetyBadge";
 import { isPlaceId } from "./ids";
 import type { View } from "./PlaceMap";
 
@@ -113,10 +114,12 @@ export function MapPage() {
   const openPlace = useCallback((id: string) => void navigate(`/places/${id}`), [navigate]);
 
   return (
-    <section className="flex flex-col gap-3">
-      <Link to="/places/new" className="self-end rounded bg-slate-900 px-3 py-1 text-sm text-white">
-        Add a Place
-      </Link>
+    <section className="flex flex-col gap-5">
+      <header className="flex flex-col gap-1">
+        <p className="text-xs font-semibold tracking-wider text-forest-700 uppercase">The travel safety map</p>
+        <h1 className="text-4xl font-medium tracking-tight md:text-5xl">Know before you go.</h1>
+        <p className="text-muted">Explore Places through recent visitors&apos; Reviews.</p>
+      </header>
       {inside && (
         <p className="text-sm">
           Searching inside {insideFound?.name ?? "a Place"}.{" "}
@@ -125,24 +128,32 @@ export function MapPage() {
           </Link>
         </p>
       )}
-      <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <legend className="font-medium">Place Kind</legend>
+      <fieldset className="flex flex-wrap gap-2 text-sm">
+        <legend className="sr-only">Place Kind</legend>
         {(Object.keys(PLACE_KIND_TEXT) as PlaceKind[]).map((kind) => (
-          <label key={kind} className="flex items-center gap-1">
-            <input type="checkbox" checked={kinds.includes(kind)} onChange={() => toggleKind(kind)} />
+          <label
+            key={kind}
+            className="cursor-pointer rounded-full border border-line bg-card px-3 py-1 has-checked:border-forest-900 has-checked:bg-forest-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-forest-700"
+          >
+            <input
+              type="checkbox"
+              checked={kinds.includes(kind)}
+              onChange={() => toggleKind(kind)}
+              className="sr-only"
+            />
             {PLACE_KIND_TEXT[kind]}
           </label>
         ))}
       </fieldset>
-      <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <legend className="font-medium">Rated at least</legend>
+      <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <legend className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">Rated at least</legend>
         {(Object.keys(ASPECT_TEXT) as Aspect[]).map((aspect) => (
           <label key={aspect} className="flex items-center gap-1">
             <span>{ASPECT_TEXT[aspect]} at least</span>
             <select
               value={minimums[aspect] ?? ""}
               onChange={(e) => setMinimum(aspect, e.target.value)}
-              className="rounded border px-1"
+              className="rounded-md border border-line bg-card px-1 py-0.5"
             >
               <option value="">Any</option>
               {[2, 3, 4, 5].map((n) => (
@@ -154,27 +165,52 @@ export function MapPage() {
           </label>
         ))}
       </fieldset>
-      <Suspense fallback={<p className="flex h-[60vh] items-center justify-center rounded border">Loading the map…</p>}>
-        <PlaceMap center={start} pins={places} onSelect={openPlace} onMove={onMove} />
-      </Suspense>
-      {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
-          {errorMessage(error)}
-        </p>
-      )}
-      {data?.nearbyPlaces.length === 0 && (
-        <p className="text-sm text-slate-600">No Places here yet. Move the map or change the filters.</p>
-      )}
-      <ul aria-label="Places nearby" className="flex flex-col gap-2">
-        {places.map((place) => (
-          <li key={place.id}>
-            <Link to={`/places/${place.id}`} className="flex justify-between rounded border px-3 py-2">
-              <span>{place.name}</span>
-              <span>{SAFETY_LABEL_TEXT[place.safetyLabel]}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
+        <div className="flex flex-col gap-3">
+          <Suspense
+            fallback={
+              <p className="flex h-[60vh] items-center justify-center rounded-xl border border-line bg-card">
+                Loading the map…
+              </p>
+            }
+          >
+            <PlaceMap center={start} pins={places} onSelect={openPlace} onMove={onMove} />
+          </Suspense>
+          <SafetyLegend />
+        </div>
+        <aside className="flex flex-col gap-3 rounded-xl border border-line bg-card p-4">
+          <h2 className="text-2xl">Places nearby</h2>
+          <p className="text-sm text-muted">The Places in view on the map.</p>
+          {error && (
+            <p role="alert" className="rounded-md bg-avoid-50 px-3 py-2 text-avoid">
+              {errorMessage(error)}
+            </p>
+          )}
+          {data?.nearbyPlaces.length === 0 && (
+            <p className="text-sm text-muted">No Places here yet. Move the map or change the filters.</p>
+          )}
+          <ul aria-label="Places nearby" className="flex flex-col gap-2">
+            {places.map((place) => (
+              <li key={place.id}>
+                <Link
+                  to={`/places/${place.id}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 hover:border-forest-700"
+                >
+                  <span className="flex flex-col">
+                    <span className="font-medium">{place.name}</span>
+                    <span className="text-xs text-muted">{PLACE_KIND_TEXT[place.kind]}</span>
+                  </span>
+                  <SafetyBadge label={place.safetyLabel} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-auto border-t border-line pt-3 text-xs text-muted">
+            How to read the map: only recent Safety ratings count, one per visitor. Places without enough of them are
+            Unrated.
+          </p>
+        </aside>
+      </div>
     </section>
   );
 }

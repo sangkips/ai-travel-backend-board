@@ -137,7 +137,10 @@ function ReviewForm({ placeId }: { placeId: string }) {
   if (place.data && !place.data.place) return <NotFound />;
   if (failedPhotos) {
     return (
-      <div role="alert" className="mx-auto flex max-w-xl flex-col gap-2 rounded bg-amber-50 px-3 py-2 text-amber-900">
+      <div
+        role="alert"
+        className="mx-auto flex max-w-xl flex-col gap-2 rounded bg-caution-50 px-3 py-2 text-caution-ink"
+      >
         {failedPhotos.map((failure) => (
           <p key={failure}>Your Review is posted, but {failure}</p>
         ))}
@@ -160,7 +163,7 @@ function ReviewForm({ placeId }: { placeId: string }) {
     <form onSubmit={submit} className="mx-auto flex max-w-xl flex-col gap-3">
       <h1 className="text-xl font-semibold">{name ? `Review ${name}` : "Write a Review"}</h1>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {error}
         </p>
       )}
@@ -182,7 +185,7 @@ function ReviewForm({ placeId }: { placeId: string }) {
           required
           value={tourismType}
           onChange={(e) => setTourismType(e.target.value as TourismType)}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         >
           <option value="">Choose…</option>
           {(Object.keys(TOURISM_TYPE_TEXT) as TourismType[]).map((type) => (
@@ -201,9 +204,9 @@ function ReviewForm({ placeId }: { placeId: string }) {
           max={today()}
           aria-describedby="visited-on-hint"
           onChange={(e) => setVisitedOn(e.target.value)}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         />
-        <span id="visited-on-hint" className="text-xs text-slate-600">
+        <span id="visited-on-hint" className="text-xs text-muted">
           Leave empty for today.
         </span>
       </div>
@@ -213,7 +216,7 @@ function ReviewForm({ placeId }: { placeId: string }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -228,7 +231,7 @@ function ReviewForm({ placeId }: { placeId: string }) {
       <button
         type="submit"
         disabled={loading || addingPhotos}
-        className="self-start rounded bg-slate-900 px-3 py-2 text-white"
+        className="self-start rounded bg-forest-900 px-3 py-2 text-white"
       >
         {addingPhotos ? "Adding Photos…" : "Post Review"}
       </button>
@@ -284,5 +287,5 @@ function today(): string {
 }
 
 function NotFound() {
-  return <p className="text-slate-600">We couldn&apos;t find this Place.</p>;
+  return <p className="text-muted">We couldn&apos;t find this Place.</p>;
 }

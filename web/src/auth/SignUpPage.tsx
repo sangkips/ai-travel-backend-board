@@ -57,7 +57,7 @@ export function SignUpPage() {
     <form onSubmit={submit} className="mx-auto flex max-w-sm flex-col gap-3">
       <h1 className="text-xl font-semibold">Sign up</h1>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {error}
         </p>
       )}
@@ -67,7 +67,7 @@ export function SignUpPage() {
           required
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -77,7 +77,7 @@ export function SignUpPage() {
           required
           value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -85,7 +85,7 @@ export function SignUpPage() {
         <select
           value={form.role}
           onChange={(e) => setForm({ ...form, role: e.target.value as typeof form.role })}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         >
           {ROLES.map((r) => (
             <option key={r.value} value={r.value}>
@@ -102,13 +102,13 @@ export function SignUpPage() {
           value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })}
           aria-describedby="password-hint"
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         />
       </label>
-      <p id="password-hint" className="-mt-2 text-xs text-slate-500">
+      <p id="password-hint" className="-mt-2 text-xs text-muted">
         At least {MIN_PASSWORD_LENGTH} characters
       </p>
-      <button type="submit" disabled={loading} className="rounded bg-slate-900 px-3 py-2 text-white">
+      <button type="submit" disabled={loading} className="rounded bg-forest-900 px-3 py-2 text-white">
         Sign up
       </button>
     </form>
