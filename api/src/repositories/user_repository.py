@@ -26,6 +26,13 @@ class UserRepository:
         result = await self.db.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()
 
+    async def names_of(self, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+        """Each existing user's name, by id, in one query (a deleted user is missing)."""
+        if not user_ids:
+            return {}
+        result = await self.db.execute(select(User.id, User.name).where(User.id.in_(user_ids)))
+        return {row.id: row.name for row in result}
+
     async def get_by_email(self, email: str) -> User | None:
         """Return a user by email address, or None if not found."""
         result = await self.db.execute(select(User).where(User.email == email))

@@ -49,7 +49,7 @@ class RestReviewOut(BaseModel):
     id: uuid.UUID
     place_id: uuid.UUID
     author_id: uuid.UUID | None
-    author_name: str | None
+    author_name: str | None  # always None: only the frozen REST shape has it (GraphQL's authorName loads it)
     role_at_time: UserRole
     safety_score: int
     tourism_type: TourismType
@@ -81,7 +81,7 @@ class ReviewOut(RestReviewOut):
     def from_review(cls, review: object, my_vote: bool | None = None) -> "ReviewOut":
         """Map a Review row to its API shape; every column field is copied automatically.
 
-        ``author_name`` is populated by a join in v2.
+        ``author_name`` stays None here (the frozen REST shape): GraphQL's ``authorName`` loads it, batched.
         """
         copied = {f: getattr(review, f) for f in cls.model_fields if f not in ("author_name", "my_vote")}
         return cls(**copied, author_name=None, my_vote=my_vote)
