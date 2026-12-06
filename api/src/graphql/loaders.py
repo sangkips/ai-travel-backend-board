@@ -29,6 +29,9 @@ class PlaceLoaders:
         self._current_user_id = current_user_id
         self.place: DataLoader[uuid.UUID, PlaceOut | None] = DataLoader(load_fn=self._load_places, cache=False)
         self.children: DataLoader[uuid.UUID, list[PlaceOut]] = DataLoader(load_fn=self._load_children, cache=False)
+        self.boundary: DataLoader[uuid.UUID, list[tuple[float, float]] | None] = DataLoader(
+            load_fn=self._load_boundaries, cache=False
+        )
         self._photos = PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository())
         # Keyed by (place id, page size): one query per page size asked for in the request.
         self.gallery: DataLoader[tuple[uuid.UUID, int], list[PhotoOut]] = DataLoader(
@@ -46,6 +49,10 @@ class PlaceLoaders:
     async def _load_children(self, parent_place_ids: list[uuid.UUID]) -> list[list[PlaceOut]]:
         found = await self._service.get_children_of(parent_place_ids, self._current_user_id)
         return [found[parent_id] for parent_id in parent_place_ids]
+
+    async def _load_boundaries(self, place_ids: list[uuid.UUID]) -> list[list[tuple[float, float]] | None]:
+        found = await self._service.boundaries(place_ids)
+        return [found.get(place_id) for place_id in place_ids]
 
     async def _load_galleries(self, keys: list[tuple[uuid.UUID, int]]) -> list[list[PhotoOut]]:
         found: dict[tuple[uuid.UUID, int], list[PhotoOut]] = {}

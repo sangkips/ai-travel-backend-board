@@ -134,6 +134,14 @@ class GQLPhotoUpload:
 
 
 @strawberry.type
+class GQLPoint:
+    """A point on the map."""
+
+    lat: float
+    lng: float
+
+
+@strawberry.type
 class GQLPlace:
     """A named, geolocated place with aggregated safety data."""
 
@@ -164,6 +172,12 @@ class GQLPlace:
             return None
         parent = await info.context["place_loaders"].place.load(self.parent_place_id)
         return _gql_place(parent) if parent else None
+
+    @strawberry.field
+    async def boundary(self, info: Info) -> list[GQLPoint] | None:
+        """A large Place's outline (GLOSSARY.md: Boundary): its corners in order, the last joining the first."""
+        corners = await info.context["place_loaders"].boundary.load(uuid.UUID(self.id))
+        return None if corners is None else [GQLPoint(lat=lat, lng=lng) for lat, lng in corners]
 
     @strawberry.field
     async def child_places(self, info: Info) -> list[GQLPlace]:

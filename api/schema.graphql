@@ -109,10 +109,16 @@ type GQLPlace {
   createdAt: DateTime!
   distanceKm: Float
   parentPlace: GQLPlace
+  boundary: [GQLPoint!]
   childPlaces: [GQLPlace!]!
   childSafetySummary: GQLChildSafetySummary!
   photos(limit: Int! = 20): [GQLPhoto!]!
   coverPhoto: GQLPhoto
+}
+
+type GQLPoint {
+  lat: Float!
+  lng: Float!
 }
 
 type GQLQueuedPhoto {
