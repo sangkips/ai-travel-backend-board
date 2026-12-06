@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test("a visitor writes a Review of a Place they added, and sees it waiting for moderation", async ({ page }) => {
+test("a visitor writes a Review of a Place they added, and sees it published once checked", async ({ page }) => {
+  test.setTimeout(60_000); // the worker runs the Automated Check in the background
   const tag = Date.now();
   await page.goto("/sign-up");
   await page.getByLabel("Name").fill("Reviewer");
@@ -26,13 +27,17 @@ test("a visitor writes a Review of a Place they added, and sees it waiting for m
   await page.getByLabel("Your Review").fill("Shady trails, rangers at the gate");
   await page.getByRole("button", { name: "Post Review" }).click();
 
-  // Text goes through the Automated Check first (no worker runs here), so only its author sees it, Pending.
+  // Text goes through the Automated Check first: only its author sees it until the worker's (fake) check
+  // approves it, which may already have happened, so its status isn't asserted here.
   const reviews = page.getByRole("list", { name: "Reviews" });
   await expect(reviews.getByText("Shady trails, rangers at the gate")).toBeVisible();
-  await expect(reviews.getByText("Pending: only you can see it")).toBeVisible();
 
   await page.getByRole("link", { name: "My Reviews" }).click();
   const mine = page.getByRole("list", { name: "My Reviews" });
   await expect(mine.getByRole("link", { name: place })).toBeVisible();
-  await expect(mine.getByText("Pending: only you can see it")).toBeVisible();
+  await expect(async () => {
+    await page.reload();
+    await expect(mine.getByText("Helpful 0 · Not helpful 0")).toBeVisible({ timeout: 1_000 }); // shown once Approved
+  }).toPass({ timeout: 30_000 });
+  await expect(mine.getByText("Pending: only you can see it")).toBeHidden();
 });

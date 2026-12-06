@@ -14,6 +14,7 @@ export function Layout() {
           {me ? (
             <>
               <Link to="/my-reviews">My Reviews</Link>
+              {me.isModerator && <Link to="/moderation">Moderation</Link>}
               <NotificationsLink />
               <span>{me.name}</span>
               {me.isModerator && (

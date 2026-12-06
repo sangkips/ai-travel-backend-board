@@ -1,4 +1,4 @@
-import type { Aspect, PlaceKind, SafetyLabel, TourismType, UserRole } from "@/gql/graphql";
+import type { Aspect, PlaceKind, ReportReason, SafetyLabel, TourismType, UserRole } from "@/gql/graphql";
 
 /** Safety Label names as GLOSSARY.md writes them. */
 export const SAFETY_LABEL_TEXT: Record<SafetyLabel, string> = {
@@ -46,4 +46,13 @@ export const REVIEWER_ROLE_TEXT: Record<UserRole, string> = {
   TOURIST: "Tourist",
   TOUR_GUIDE: "Tour Guide",
   DRIVER: "Driver",
+};
+
+/** Report reasons as GLOSSARY.md writes them. */
+export const REPORT_REASON_TEXT: Record<ReportReason, string> = {
+  SPAM: "Spam",
+  ABUSIVE: "Abusive",
+  EXPLICIT: "Explicit",
+  PERSONAL_INFO: "Personal info",
+  OTHER: "Other",
 };
