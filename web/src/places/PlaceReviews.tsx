@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
+import { ReportReview } from "@/moderation/Report";
 import { formatDay, ModerationNote } from "@/reviews/parts";
 
 const PlaceReviewsDocument = graphql(`
@@ -95,7 +96,10 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
             {review.text && <p>{review.text}</p>}
             <ModerationNote status={review.moderationStatus} reason={review.moderationReason} />
             {me && review.authorId !== me.id ? (
-              <Votes review={review} />
+              <>
+                <Votes review={review} />
+                {review.moderationStatus === "APPROVED" && <ReportReview reviewId={review.id} />}
+              </>
             ) : (
               review.moderationStatus === "APPROVED" && (
                 <p className="mt-1 text-xs text-slate-600">

@@ -1,7 +1,9 @@
 import { useQuery } from "@apollo/client/react";
 import { Link, useParams } from "react-router";
+import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
+import { ReportPhoto } from "@/moderation/Report";
 import { isPlaceId } from "./ids";
 import { ASPECT_TEXT, PLACE_KIND_TEXT, SAFETY_LABEL_TEXT } from "./labels";
 import { PlaceReviews } from "./PlaceReviews";
@@ -48,6 +50,7 @@ const PlaceDocument = graphql(`
 
 export function PlacePage() {
   const { placeId = "" } = useParams();
+  const { me } = useAuth();
   // A malformed link is just a Place we couldn't find: don't send it to the API.
   const wellFormed = isPlaceId(placeId);
   const { data, error } = useQuery(PlaceDocument, { variables: { placeId }, skip: !wellFormed });
@@ -115,6 +118,7 @@ export function PlacePage() {
                     className="aspect-square w-full rounded object-cover"
                   />
                 </a>
+                {me && <ReportPhoto photoId={photo.id} name={`Photo ${i + 1}`} />}
               </li>
             ))}
           </ul>

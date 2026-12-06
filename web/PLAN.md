@@ -91,6 +91,10 @@ W3b (agreed 2026-12-05): Photos are picked on the Review form (uploaded right af
 - Choose a Place's Cover Photo (`setCoverPhoto`); move a Place into a Parent Place (`setParentPlace`).
 - Live Safety Label alerts on an open Place page (`placeSecurityAlert`), and a live "new Review" notice for Discoverers (`reviewAddedToMyPlace`); both for signed-in visitors.
 
+Split in three (2026-12-06). **W4a Reports + Moderator Queue**: report another visitor's Review or Photo with a reason; a `/moderation` page, linked in the header only for Moderators, lists the Moderator Queue with each item's Report reasons (a Photo through its private link), to approve or reject with a reason. **W4b Moderator Place tools**: Boundary editor (with the API's new `boundary` field), Cover Photo, Parent Place. **W4c Live updates** over subscriptions. Seams for W4a: component tests, plus one browser test: three users Report a Review, it leaves the Place page, a Moderator rejects it with a reason, and its author sees why.
+
+W4a built: a Report control on other visitors' Approved Reviews and on Gallery Photos (Photos carry no author, so the API's refusal of your own Photo is shown instead). The Queue shows each item's Report reasons with counts, or that the Automated Check couldn't decide; a decision evicts the Queue and the Place's cached lists. The browser test makes its Moderator with `make moderator`'s command, run in the e2e stack (`E2E_COMPOSE`). A decided item leaves the cached Queue at once. Left for later: the Queue shows the 50 oldest of each kind (no paging yet), and the API has no "reported by me", so after a reload a second Report gets the API's "You've already reported this Review".
+
 ## Not in this plan
 
 Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).

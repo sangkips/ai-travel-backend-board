@@ -3,6 +3,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { SignInPage } from "@/auth/SignInPage";
 import { SignUpPage } from "@/auth/SignUpPage";
 import { Layout } from "@/Layout";
+import { ModerationPage } from "@/moderation/ModerationPage";
 import { AddPlacePage } from "@/places/AddPlacePage";
 import { MapPage } from "@/places/MapPage";
 import { PlacePage } from "@/places/PlacePage";
@@ -19,6 +20,7 @@ export const routes: RouteObject[] = [
       { path: "places/:placeId", element: <PlacePage /> },
       { path: "places/:placeId/review", element: <WriteReviewPage /> },
       { path: "my-reviews", element: <MyReviewsPage /> },
+      { path: "moderation", element: <ModerationPage /> },
       { path: "notifications", element: <NotificationsPage /> },
       { path: "sign-in", element: <SignInPage /> },
       { path: "sign-up", element: <SignUpPage /> },
