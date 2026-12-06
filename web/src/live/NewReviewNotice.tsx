@@ -58,7 +58,11 @@ export function NewReviewNotice() {
           {latest.placeName}
         </Link>
       </span>
-      <button type="button" onClick={() => setLatest(null)} className="rounded border px-2 py-0.5 text-xs">
+      <button
+        type="button"
+        onClick={() => setLatest(null)}
+        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs"
+      >
         Dismiss
       </button>
     </p>

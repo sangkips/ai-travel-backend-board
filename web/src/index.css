@@ -1,1 +1,43 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/newsreader";
+
+/* designs/saftrail.png: deep green, cream paper, serif headings. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", ui-serif, Georgia, serif;
+
+  --color-forest-950: #13281c;
+  --color-forest-900: #1c3a29;
+  --color-forest-800: #24503a;
+  --color-forest-700: #2f6249;
+  --color-forest-100: #e4ecdf;
+  --color-forest-50: #eef3ea;
+  --color-lime: #d7ee8e;
+  --color-paper: #f6f3ea;
+  --color-card: #fdfcf8;
+  --color-line: #e2ddcf;
+  --color-ink: #1d2a22;
+  --color-muted: #66706a;
+  --color-caution: #f3d58a;
+  --color-caution-50: #fbf0d3;
+  --color-avoid: #b8432f;
+  --color-avoid-50: #f8e3dd;
+  --color-unrated: #e8e4d8;
+  /* Text on caution and unrated tints, and the map pins' solid colours. */
+  --color-caution-ink: #6f4f0c;
+  --color-unrated-ink: #5c605a;
+  --color-caution-pin: #d99a1e;
+  --color-unrated-pin: #9a9c94;
+}
+
+@layer base {
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-serif;
+  }
+}

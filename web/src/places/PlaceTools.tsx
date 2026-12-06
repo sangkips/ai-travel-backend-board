@@ -55,7 +55,7 @@ export function PlaceTools({ place }: { place: ToolsPlace }) {
   const moderator = Boolean(me?.isModerator);
   if (!me || !(moderator || place.isDiscoveredByMe)) return null;
   return (
-    <section aria-label="Place tools" className="flex flex-col gap-2 rounded border border-indigo-200 px-3 py-2">
+    <section aria-label="Place tools" className="flex flex-col gap-2 rounded-md border border-line bg-card px-3 py-2">
       <h2 className="text-lg font-semibold">Place tools</h2>
       {moderator && (
         <Link to={`/places/${place.id}/boundary`} className="self-start text-sm underline">
@@ -109,7 +109,11 @@ function ParentPlace({ place }: { place: ToolsPlace }) {
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <label className="flex items-center gap-1">
         Parent Place
-        <select value={choice} onChange={(event) => setChoice(event.target.value)} className="rounded border px-1">
+        <select
+          value={choice}
+          onChange={(event) => setChoice(event.target.value)}
+          className="rounded-md border border-line bg-card px-1"
+        >
           <option value="">No Parent Place</option>
           {choices.map((p) => (
             <option key={p.id} value={p.id}>
@@ -118,12 +122,17 @@ function ParentPlace({ place }: { place: ToolsPlace }) {
           ))}
         </select>
       </label>
-      <button type="button" disabled={loading} onClick={() => void save()} className="rounded border px-2 py-0.5">
+      <button
+        type="button"
+        disabled={loading}
+        onClick={() => void save()}
+        className="rounded-md border border-line bg-card px-2 py-0.5"
+      >
         Move
       </button>
       {moved && <span role="status">{moved}</span>}
       {error && (
-        <span role="alert" className="text-red-800">
+        <span role="alert" className="text-avoid">
           {error}
         </span>
       )}
@@ -156,7 +165,7 @@ function AutomaticCoverPhoto({ placeId, coverId }: { placeId: string; coverId: s
         Use the automatic Cover Photo
       </button>
       {error && (
-        <p role="alert" className="text-sm text-red-800">
+        <p role="alert" className="text-sm text-avoid">
           {error}
         </p>
       )}
@@ -186,12 +195,12 @@ export function MakeCoverPhoto({ placeId, photoId, name }: { placeId: string; ph
         type="button"
         disabled={loading}
         onClick={() => void choose()}
-        className="mt-1 text-xs text-indigo-800 underline"
+        className="mt-1 text-xs text-forest-800 underline"
       >
         Make {name} the Cover Photo
       </button>
       {error && (
-        <span role="alert" className="block text-xs text-red-800">
+        <span role="alert" className="block text-xs text-avoid">
           {error}
         </span>
       )}

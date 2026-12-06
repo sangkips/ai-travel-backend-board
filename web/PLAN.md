@@ -2,7 +2,7 @@
 
 The SafeTrail web client. Its first job is to exercise the whole backend from a real browser, so every API feature gets a screen; it should then grow into the product's web front end. Domain words follow [`GLOSSARY.md`](../GLOSSARY.md); the API is GraphQL-only for clients (REST is frozen).
 
-Agreed 2026-12-04. Built as four slices, each one PR into `develop`, test-first like the backend slices: no feature code without a failing test at an agreed seam.
+Agreed 2026-12-04. Built as four slices (plus W5, the restyle), each one PR into `develop`, test-first like the backend slices: no feature code without a failing test at an agreed seam.
 
 ## Decisions
 
@@ -100,6 +100,18 @@ W4b (agreed 2026-12-06): the API's `boundary` field ships first, in its own PR (
 W4b built (web): a Place tools section on the Place page; the Boundary editor at `/places/:id/boundary`; "Make Photo N the Cover Photo" under each Gallery Photo and "Use the automatic Cover Photo" (the API doesn't say whether the Cover was chosen, so it's offered whenever there is one); Parent Place choices are the Places whose Boundary covers this one (never the Place or its Child Places; deeper descendants are refused by the API with its message), plus its current Parent, or none. The third Report takes a Review off the reporter's page too, along with its thanks: W5's Report page can confirm instead.
 
 W4c (agreed 2026-12-06): component tests (MSW `api.subscription`) plus one browser test (the Discoverer is told live). Built: an app-wide "New Review of {Place}" banner (dismissable) that also refreshes notifications and that Place; on an open Place page the Safety Label updates live with "Safety Label changed: now …". Both only for signed-in visitors (the API requires it). The API now lets `CORS_ORIGINS` open subscriptions (Strawberry refused other origins), and the Vite proxy passes the API's own Origin.
+
+### W5 Restyle
+
+Agreed 2026-12-06: apply `designs/saftrail.png` (dark green header, cream background, serif headings; on phones the main links become bottom tabs). Three PRs:
+
+- **W5a theme + shell**: colours and type, the header and its main links (Explore, Add a Place, and for signed-in visitors their pages; bottom tabs on phones), the map page (Place Kind chips, the list beside the map) and the Place page layout.
+- **W5b forms**: Add a Place in two steps (drop a pin, then name it), the Review form, and a Report page of its own for a Review or Photo with all five Report Reasons (including Other); it confirms the Report even when the third one takes the Review down.
+- **W5c Your activity + Moderator Queue**: one Activity page with tabs All / Reviews / Places: your Reviews with their Moderation Status and reasons, your Places (`myPlaces`; Places aren't moderated, so no status), and notifications; `/my-reviews` and `/notifications` redirect to it. The Moderator Queue restyled, with one list (the API only lists what Needs Review).
+
+Left out, as the API has nothing behind them (later tickets): search by name, the queue's Pending/Resolved tabs, the "Kenya" and "Demo" badges. UI copy keeps GLOSSARY.md's words where the design differs (Place Kind, not Category; Reject, not Remove; Approved, not Published; Needs Review, not Flagged). The 1–5 Safety rating stays (the design's Safe/Caution/Avoid picker isn't adopted).
+
+Seams: the existing component and browser tests stay as regression guards for pure styling (they find things by role and label); each new behaviour gets a failing component test first.
 
 ## Not in this plan
 

@@ -6,18 +6,12 @@ import { useEffect, useRef } from "react";
 import type { SafetyLabel } from "@/gql/graphql";
 import { distanceKm, type LatLng } from "./geo";
 import { SAFETY_LABEL_TEXT } from "./labels";
+import { PIN_COLOUR } from "./SafetyBadge";
 
 setWorkerUrl(workerUrl);
 
 // OpenStreetMap tiles from OpenFreeMap: no account or API key (web/PLAN.md).
 const STYLE = "https://tiles.openfreemap.org/styles/liberty";
-
-const PIN_COLOUR: Record<SafetyLabel, string> = {
-  SAFE: "bg-emerald-600",
-  CAUTION: "bg-amber-500",
-  AVOID: "bg-red-600",
-  UNRATED: "bg-slate-400",
-};
 
 export interface Pin {
   id: string;
@@ -95,7 +89,7 @@ export function PlaceMap(props: {
       const element = document.createElement("button");
       element.type = "button";
       element.setAttribute("aria-label", `${pin.name}, ${SAFETY_LABEL_TEXT[pin.safetyLabel]}`);
-      element.className = `h-4 w-4 rounded-full border-2 border-white shadow ${PIN_COLOUR[pin.safetyLabel]}`;
+      element.className = `h-5 w-5 rounded-full border-2 border-white shadow-md ${PIN_COLOUR[pin.safetyLabel]}`;
       element.addEventListener("click", () => onSelect(pin.id));
       return new Marker({ element }).setLngLat([pin.lng, pin.lat]).addTo(current);
     });
@@ -120,7 +114,7 @@ export function PlaceMap(props: {
     const element = document.createElement("div");
     element.setAttribute("role", "img");
     element.setAttribute("aria-label", "New Place pin");
-    element.className = "h-5 w-5 rounded-full border-2 border-white bg-indigo-600 shadow";
+    element.className = "h-6 w-6 rounded-full border-[3px] border-white bg-forest-900 shadow-md";
     const marker = new Marker({ element }).setLngLat([picked.lng, picked.lat]).addTo(current);
     return () => {
       marker.remove();
@@ -139,11 +133,18 @@ export function PlaceMap(props: {
       // A click on a corner isn't a click on the map: it would add another corner on top of this one.
       element.addEventListener("click", (event) => event.stopPropagation());
       element.className =
-        "flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-indigo-600 text-[10px] text-white shadow";
+        "flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-forest-900 text-[10px] text-white shadow";
       return new Marker({ element }).setLngLat([corner.lng, corner.lat]).addTo(current);
     });
     return () => markers.forEach((marker) => marker.remove());
   }, [corners]);
 
-  return <div ref={container} role="region" aria-label="Map of Places" className="h-[60vh] w-full rounded border" />;
+  return (
+    <div
+      ref={container}
+      role="region"
+      aria-label="Map of Places"
+      className="h-[60vh] w-full overflow-hidden rounded-xl border border-line"
+    />
+  );
 }

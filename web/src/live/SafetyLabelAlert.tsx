@@ -37,7 +37,7 @@ export function SafetyLabelAlert({ placeId }: { placeId: string }) {
   });
   if (!message) return null;
   return (
-    <p role="status" className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
+    <p role="status" className="rounded bg-caution-50 px-3 py-2 text-sm text-caution-ink">
       {message}
     </p>
   );

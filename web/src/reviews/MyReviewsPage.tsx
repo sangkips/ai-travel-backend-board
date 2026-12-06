@@ -56,14 +56,14 @@ function MyReviews() {
     <section className="mx-auto flex max-w-2xl flex-col gap-2">
       <h1 className="text-xl font-semibold">My Reviews</h1>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {errorMessage(error)}
         </p>
       )}
-      {data && reviews.length === 0 && <p className="text-sm text-slate-600">You haven&apos;t written a Review yet.</p>}
+      {data && reviews.length === 0 && <p className="text-sm text-muted">You haven&apos;t written a Review yet.</p>}
       <ul aria-label="My Reviews" className="flex flex-col gap-2">
         {reviews.map((review) => (
-          <li key={review.id} className="rounded border px-3 py-2 text-sm">
+          <li key={review.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
             <p className="font-medium">
               <Link to={`/places/${review.placeId}`} className="underline">
                 {review.placeName}
@@ -88,7 +88,7 @@ function MyReviews() {
               />
             )}
             {review.moderationStatus === "APPROVED" && (
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-muted">
                 Helpful {review.upvoteCount} · Not helpful {review.downvoteCount}
               </p>
             )}
@@ -119,7 +119,7 @@ function ReviewPhotos({
           {photo.moderationStatus === "APPROVED" && reviewStatus === "APPROVED" ? (
             <img src={photo.thumbnailUrl} alt={`Photo of ${placeName}`} className="h-20 w-20 rounded object-cover" />
           ) : (
-            <span className="flex h-20 w-28 items-center rounded border px-2 text-amber-800">
+            <span className="flex h-20 w-28 items-center rounded-md border border-line bg-card px-2 text-caution-ink">
               {photo.moderationStatus === "APPROVED"
                 ? "Approved: shown once your Review is"
                 : photoStatusText(photo.moderationStatus, photo.moderationReason)}
@@ -193,7 +193,7 @@ function AddPhotos({
         />
       </label>
       {problems.length > 0 && (
-        <div role="alert" className="rounded bg-red-50 px-2 py-1 text-red-800">
+        <div role="alert" className="rounded bg-avoid-50 px-2 py-1 text-avoid">
           {problems.map((problem) => (
             <p key={problem}>{problem}</p>
           ))}

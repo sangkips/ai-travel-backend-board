@@ -81,14 +81,14 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
     <section className="flex flex-col gap-2">
       <h2 className="text-lg font-semibold">Reviews</h2>
       {(error || moreError) && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {error ? errorMessage(error) : moreError}
         </p>
       )}
-      {data && reviews.length === 0 && <p className="text-sm text-slate-600">No Reviews yet.</p>}
+      {data && reviews.length === 0 && <p className="text-sm text-muted">No Reviews yet.</p>}
       <ul aria-label="Reviews" className="flex flex-col gap-2">
         {reviews.map((review) => (
-          <li key={review.id} className="rounded border px-3 py-2 text-sm">
+          <li key={review.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
             <p className="font-medium">
               {review.authorName ?? "A former member"} · Safety {review.safetyScore}/5 · visited{" "}
               {formatDay(review.visitedOn)}
@@ -102,7 +102,7 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
               </>
             ) : (
               review.moderationStatus === "APPROVED" && (
-                <p className="mt-1 text-xs text-slate-600">
+                <p className="mt-1 text-xs text-muted">
                   Helpful {review.upvoteCount} · Not helpful {review.downvoteCount}
                 </p>
               )
@@ -115,7 +115,7 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
           type="button"
           onClick={() => void showMore()}
           disabled={loadingMore}
-          className="self-start rounded border px-3 py-1"
+          className="self-start rounded-md border border-line bg-card px-3 py-1"
         >
           Show more reviews
         </button>
@@ -150,7 +150,7 @@ function Votes({
         aria-pressed={pressed}
         disabled={loading || pressed}
         onClick={() => void cast(isUpvote)}
-        className="rounded border px-2 py-0.5 text-xs aria-pressed:bg-slate-900 aria-pressed:text-white"
+        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs aria-pressed:bg-forest-900 aria-pressed:text-white"
       >
         {text} ({count})
       </button>
@@ -161,7 +161,7 @@ function Votes({
       {button(true, "Helpful", review.upvoteCount)}
       {button(false, "Not helpful", review.downvoteCount)}
       {error && (
-        <span role="alert" className="text-xs text-red-800">
+        <span role="alert" className="text-xs text-avoid">
           {error}
         </span>
       )}

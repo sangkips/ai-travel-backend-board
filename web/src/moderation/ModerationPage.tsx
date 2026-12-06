@@ -90,7 +90,7 @@ function ModeratorQueue() {
   const { data, error } = useQuery(ModeratorQueueDocument, { fetchPolicy: "cache-and-network" });
   if (error)
     return (
-      <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+      <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
         {errorMessage(error)}
       </p>
     );
@@ -99,16 +99,16 @@ function ModeratorQueue() {
   return (
     <section className="flex flex-col gap-3">
       <h1 className="text-xl font-semibold">Moderator Queue</h1>
-      {reviews.length === 0 && photos.length === 0 && <p className="text-sm text-slate-600">Nothing Needs Review.</p>}
+      {reviews.length === 0 && photos.length === 0 && <p className="text-sm text-muted">Nothing Needs Review.</p>}
       <h2 className="text-lg font-semibold">Reviews</h2>
       <ul aria-label="Reviews that Need Review" className="flex flex-col gap-2">
         {reviews.map(({ review, reportReasons }) => (
-          <li key={review.id} className="rounded border px-3 py-2 text-sm">
+          <li key={review.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
             <p className="font-medium">
               {review.authorName ?? "A former member"} on {review.placeName} · Safety {review.safetyScore}/5
             </p>
             {review.text && <p>{review.text}</p>}
-            <p className="text-xs text-slate-600">{reportSummary(reportReasons)}</p>
+            <p className="text-xs text-muted">{reportSummary(reportReasons)}</p>
             <DecideReview reviewId={review.id} />
           </li>
         ))}
@@ -116,10 +116,10 @@ function ModeratorQueue() {
       <h2 className="text-lg font-semibold">Photos</h2>
       <ul aria-label="Photos that Need Review" className="flex flex-col gap-2">
         {photos.map(({ photo, reportReasons, viewUrl }) => (
-          <li key={photo.id} className="rounded border px-3 py-2 text-sm">
+          <li key={photo.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
             {/* A short-lived link to the private file: Photos that Need Review aren't public. */}
             <img src={viewUrl} alt="Photo that Needs Review" className="max-h-64 rounded object-contain" />
-            <p className="text-xs text-slate-600">{reportSummary(reportReasons)}</p>
+            <p className="text-xs text-muted">{reportSummary(reportReasons)}</p>
             <DecidePhoto photoId={photo.id} />
           </li>
         ))}
@@ -173,24 +173,28 @@ function Decide({
         type="button"
         disabled={loading}
         onClick={() => void decide("APPROVE")}
-        className="rounded border px-2 py-0.5 text-xs"
+        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs"
       >
         Approve
       </button>
       <label className="flex items-center gap-1 text-xs">
         Reason, for the author
-        <input value={reason} onChange={(event) => setReason(event.target.value)} className="rounded border px-1" />
+        <input
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          className="rounded-md border border-line bg-card px-1"
+        />
       </label>
       <button
         type="button"
         disabled={loading}
         onClick={() => void decide("REJECT")}
-        className="rounded border px-2 py-0.5 text-xs"
+        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs"
       >
         Reject
       </button>
       {error && (
-        <span role="alert" className="text-xs text-red-800">
+        <span role="alert" className="text-xs text-avoid">
           {error}
         </span>
       )}

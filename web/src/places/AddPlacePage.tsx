@@ -112,18 +112,29 @@ function AddPlaceForm() {
   return (
     <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-3">
       <h1 className="text-xl font-semibold">Add a Place</h1>
-      <p className="text-sm text-slate-600">Click the map where the Place is.</p>
-      <Suspense fallback={<p className="flex h-[50vh] items-center justify-center rounded border">Loading the map…</p>}>
+      <p className="text-sm text-muted">Click the map where the Place is.</p>
+      <Suspense
+        fallback={
+          <p className="flex h-[50vh] items-center justify-center rounded-md border border-line bg-card">
+            Loading the map…
+          </p>
+        }
+      >
         <PlaceMap center={NAIROBI} pins={NO_PINS} onSelect={ignore} onMove={ignore} onPick={setPin} picked={pin} />
       </Suspense>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {error}
         </p>
       )}
       <label className="flex flex-col gap-1">
         Name
-        <input required value={name} onChange={(e) => setName(e.target.value)} className="rounded border px-2 py-1" />
+        <input
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="rounded-md border border-line bg-card px-2 py-1"
+        />
       </label>
       <label className="flex flex-col gap-1">
         Place Kind
@@ -131,7 +142,7 @@ function AddPlaceForm() {
           required
           value={kind}
           onChange={(e) => setKind(e.target.value as PlaceKind)}
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-line bg-card px-2 py-1"
         >
           <option value="">Choose…</option>
           {(Object.keys(PLACE_KIND_TEXT) as PlaceKind[]).map((k) => (
@@ -142,7 +153,7 @@ function AddPlaceForm() {
         </select>
       </label>
       {possibleDuplicates.length > 0 && (
-        <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
+        <section className="rounded-md border border-caution bg-caution-50 px-3 py-2 text-sm">
           <h2 id="possible-duplicates" className="font-medium">
             This may already be on SafeTrail
           </h2>
@@ -159,7 +170,7 @@ function AddPlaceForm() {
         </section>
       )}
       {suggestions.error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           Couldn't find the Parent Places for this pin. {errorMessage(suggestions.error)}
         </p>
       )}
@@ -186,7 +197,7 @@ function AddPlaceForm() {
       <button
         type="submit"
         disabled={loading || suggestions.loading}
-        className="self-start rounded bg-slate-900 px-3 py-2 text-white"
+        className="self-start rounded bg-forest-900 px-3 py-2 text-white"
       >
         Add Place
       </button>

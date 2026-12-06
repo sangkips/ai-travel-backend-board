@@ -55,7 +55,7 @@ function LoadBoundary() {
   if (!wellFormed) return <NotFound />;
   if (error)
     return (
-      <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+      <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
         {errorMessage(error)}
       </p>
     );
@@ -108,10 +108,14 @@ function BoundaryEditor({
   return (
     <section className="flex flex-col gap-3">
       <h1 className="text-xl font-semibold">Boundary of {place.name}</h1>
-      <p className="text-sm text-slate-600">
-        Click the map at each corner of the Place, in order around it (at least 3).
-      </p>
-      <Suspense fallback={<p className="flex h-[50vh] items-center justify-center rounded border">Loading the map…</p>}>
+      <p className="text-sm text-muted">Click the map at each corner of the Place, in order around it (at least 3).</p>
+      <Suspense
+        fallback={
+          <p className="flex h-[50vh] items-center justify-center rounded-md border border-line bg-card">
+            Loading the map…
+          </p>
+        }
+      >
         <PlaceMap
           center={{ lat: place.lat, lng: place.lng }}
           pins={NO_PINS}
@@ -133,7 +137,7 @@ function BoundaryEditor({
           type="button"
           disabled={corners.length === 0}
           onClick={() => change(corners.slice(0, -1))}
-          className="rounded border px-3 py-1"
+          className="rounded-md border border-line bg-card px-3 py-1"
         >
           Undo last corner
         </button>
@@ -141,7 +145,7 @@ function BoundaryEditor({
           type="button"
           disabled={corners.length === 0}
           onClick={() => change([])}
-          className="rounded border px-3 py-1"
+          className="rounded-md border border-line bg-card px-3 py-1"
         >
           Clear
         </button>
@@ -149,7 +153,7 @@ function BoundaryEditor({
           type="button"
           disabled={loading || corners.length < 3}
           onClick={() => void save(corners)}
-          className="rounded bg-slate-900 px-3 py-1 text-white"
+          className="rounded bg-forest-900 px-3 py-1 text-white"
         >
           Save Boundary
         </button>
@@ -158,7 +162,7 @@ function BoundaryEditor({
             type="button"
             disabled={loading}
             onClick={() => void save(null)}
-            className="rounded border border-red-700 px-3 py-1 text-red-800"
+            className="rounded-md border border-avoid bg-card px-3 py-1 text-avoid"
           >
             Remove Boundary
           </button>
@@ -166,7 +170,7 @@ function BoundaryEditor({
       </div>
       {done && <p role="status">{done}</p>}
       {saveError && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-800">
+        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {saveError}
         </p>
       )}
@@ -175,5 +179,5 @@ function BoundaryEditor({
 }
 
 function NotFound() {
-  return <p className="text-slate-600">We couldn&apos;t find this Place.</p>;
+  return <p className="text-muted">We couldn&apos;t find this Place.</p>;
 }

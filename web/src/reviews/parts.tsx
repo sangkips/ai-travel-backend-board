@@ -9,7 +9,7 @@ export function ModerationNote({ status, reason }: { status: ModerationStatus; r
       : status === "NEEDS_REVIEW"
         ? "Waiting for a Moderator: only you can see it"
         : "Pending: only you can see it";
-  return <p className="mt-1 text-xs font-medium text-amber-800">{text}</p>;
+  return <p className="mt-1 text-xs font-medium text-caution-ink">{text}</p>;
 }
 
 /** "1 Nov 2026" for an ISO date ("2026-11-01"), as the visitor's own day (no time zone shift). */
