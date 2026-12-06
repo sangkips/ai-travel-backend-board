@@ -95,6 +95,8 @@ Split in three (2026-12-06). **W4a Reports + Moderator Queue**: report another v
 
 W4a built: a Report control on other visitors' Approved Reviews and on Gallery Photos (Photos carry no author, so the API's refusal of your own Photo is shown instead). The Queue shows each item's Report reasons with counts, or that the Automated Check couldn't decide; a decision evicts the Queue and the Place's cached lists. The browser test makes its Moderator with `make moderator`'s command, run in the e2e stack (`E2E_COMPOSE`). A decided item leaves the cached Queue at once. Left for later: the Queue shows the 50 oldest of each kind (no paging yet), and the API has no "reported by me", so after a reload a second Report gets the API's "You've already reported this Review".
 
+W4b (agreed 2026-12-06): the API's `boundary` field ships first, in its own PR (`Place.boundary`: corners in order, `null` without one). Then the web tools: a Boundary drawn by clicking corners (Undo, Clear, Save Boundary with 3 or more, Remove Boundary; the current one loads as the start), Cover Photo, and Parent Place for Moderators and the Place's Discoverer (`isDiscoveredByMe`). Seams: component tests (the fake map clicks corners), plus one browser test: a Moderator draws a Boundary on the real map, and a Place added inside it is offered that Place as its Parent.
+
 ## Not in this plan
 
 Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).

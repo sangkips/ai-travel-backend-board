@@ -193,6 +193,13 @@ class PlaceRepository:
         await self.db.execute(update(Place).where(Place.id == place_id).values(boundary=boundary))
         await self.db.commit()
 
+    async def boundaries_of(self, place_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Any]:
+        """The Boundaries of those of these Places that have one, keyed by Place id, in one query."""
+        rows = await self.db.execute(
+            select(Place.id, Place.boundary).where(Place.id.in_(place_ids), Place.boundary.is_not(None))
+        )
+        return {row.id: row.boundary for row in rows}
+
     async def set_cover_photo(self, place_id: uuid.UUID, photo_id: uuid.UUID | None) -> None:
         """Choose a Place's Cover Photo, or go back to the automatic one with None."""
         await self.db.execute(update(Place).where(Place.id == place_id).values(cover_photo_id=photo_id))

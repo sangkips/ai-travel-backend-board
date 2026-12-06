@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import cast
 
-from geoalchemy2.shape import from_shape
+from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import Point, Polygon
 
 from src.models.enums import Aspect, PlaceKind
@@ -167,6 +167,14 @@ class PlaceService:
         """Return the places with these ids, keyed by id."""
         return {p.id: self._to_place_out(p, current_user_id) for p in await self._places.get_by_ids(place_ids)}
 
+    async def boundaries(self, place_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[tuple[float, float]]]:
+        """Each Place's Boundary as its (lat, lng) corners in order, without repeating the first; absent if none."""
+        found = {}
+        for place_id, boundary in (await self._places.boundaries_of(place_ids)).items():
+            outline = cast(Polygon, to_shape(boundary))
+            found[place_id] = [(lat, lng) for lng, lat in outline.exterior.coords[:-1]]
+        return found
+
     async def get_children_of(
         self, parent_place_ids: list[uuid.UUID], current_user_id: uuid.UUID | None = None
     ) -> dict[uuid.UUID, list[PlaceOut]]:
@@ -261,6 +269,7 @@ def _area(points: Sequence[tuple[float, float]]) -> Polygon:
     """A Boundary polygon from (lat, lng) points; raises ValueError unless it encloses a real area."""
     if any(not (-90 <= lat <= 90 and -180 <= lng <= 180) for lat, lng in points):
         raise ValueError("Boundary points need a latitude from -90 to 90 and a longitude from -180 to 180")
+    points = [p for i, p in enumerate(points) if i == 0 or p != points[i - 1]]  # a corner given twice in a row
     outline = Polygon([(lng, lat) for lat, lng in points]) if len(points) >= 3 else None
     if outline is None or not outline.is_valid or outline.area == 0:
         raise ValueError("A Boundary needs at least 3 points, and its edges must not cross")
