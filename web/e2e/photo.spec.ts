@@ -16,6 +16,7 @@ test("a reviewer's Photo is uploaded to storage, screened by the worker, and pub
   await page.getByRole("link", { name: "Add a Place" }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await page.getByRole("region", { name: "Map of Places" }).click({ position: { x: 200, y: 150 } });
+  await page.getByRole("button", { name: "Confirm pin" }).click();
   const place = `Ngong Hills ${tag}`;
   await page.getByLabel("Name").fill(place);
   await page.getByLabel("Place Kind").selectOption("Viewpoint");

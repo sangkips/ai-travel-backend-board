@@ -14,6 +14,7 @@ test("a signed-in visitor adds a Place by clicking the real map", async ({ page 
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await map.click({ position: { x: 200, y: 150 } }); // drop the pin
   await expect(page.getByRole("img", { name: "New Place pin" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirm pin" }).click();
 
   const name = `Arboretum ${tag}`;
   await page.getByLabel("Name").fill(name);

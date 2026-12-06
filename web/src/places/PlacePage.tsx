@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
-import { ReportPhoto } from "@/moderation/Report";
+import { ReportPhotoLink } from "@/moderation/Report";
 import { isPlaceId } from "./ids";
 import { ASPECT_TEXT, PLACE_KIND_TEXT, SAFETY_LABEL_TEXT } from "./labels";
 import { SafetyLabelAlert } from "@/live/SafetyLabelAlert";
@@ -148,7 +148,14 @@ export function PlacePage() {
                         className="aspect-square w-full rounded-lg object-cover"
                       />
                     </a>
-                    {me && <ReportPhoto photoId={photo.id} name={`Photo ${i + 1}`} />}
+                    {me && (
+                      <ReportPhotoLink
+                        photoId={photo.id}
+                        name={`Photo ${i + 1}`}
+                        placeId={place.id}
+                        placeName={place.name}
+                      />
+                    )}
                     <MakeCoverPhoto placeId={place.id} photoId={photo.id} name={`Photo ${i + 1}`} />
                   </li>
                 ))}
@@ -177,7 +184,7 @@ export function PlacePage() {
               </Link>
             </section>
           )}
-          <PlaceReviews key={place.id} placeId={place.id} />
+          <PlaceReviews key={place.id} placeId={place.id} placeName={place.name} />
         </div>
         <div className="lg:col-start-2 lg:row-start-2">
           <PlaceTools key={`tools-${place.id}`} place={place} />

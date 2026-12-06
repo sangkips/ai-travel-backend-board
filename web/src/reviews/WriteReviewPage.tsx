@@ -159,82 +159,117 @@ function ReviewForm({ placeId }: { placeId: string }) {
     );
   }
   const name = place.data?.place?.name;
+  const field = "rounded-md border border-line bg-paper px-3 py-2";
   return (
-    <form onSubmit={submit} className="mx-auto flex max-w-xl flex-col gap-3">
-      <h1 className="text-xl font-semibold">{name ? `Review ${name}` : "Write a Review"}</h1>
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <header className="flex flex-col gap-1">
+        <p className="text-xs font-semibold tracking-wider text-forest-700 uppercase">Write a Review</p>
+        <h1 className="text-4xl font-medium tracking-tight md:text-5xl">
+          {name ? `Review ${name}` : "Write a Review"}
+        </h1>
+        <p className="text-muted">
+          How safe did it feel? Rate Safety from your own visit; bad experiences are welcome.
+        </p>
+      </header>
       {error && (
-        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
+        <p role="alert" className="rounded-md bg-avoid-50 px-3 py-2 text-avoid">
           {error}
         </p>
       )}
-      <AspectRating aspect="Safety" value={safety} onChange={setSafety} required />
-      {(Object.keys(OPTIONAL_ASPECTS) as OptionalAspect[]).map((aspect) => {
-        const field = OPTIONAL_ASPECTS[aspect];
-        return (
-          <AspectRating
-            key={aspect}
-            aspect={ASPECT_TEXT[aspect]}
-            value={ratings[field]}
-            onChange={(score) => setRatings((current) => ({ ...current, [field]: score }))}
-          />
-        );
-      })}
-      <label className="flex flex-col gap-1">
-        Tourism Type
-        <select
-          required
-          value={tourismType}
-          onChange={(e) => setTourismType(e.target.value as TourismType)}
-          className="rounded-md border border-line bg-card px-2 py-1"
-        >
-          <option value="">Choose…</option>
-          {(Object.keys(TOURISM_TYPE_TEXT) as TourismType[]).map((type) => (
-            <option key={type} value={type}>
-              {TOURISM_TYPE_TEXT[type]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="flex flex-col gap-1">
-        <label htmlFor="visited-on">Day you visited</label>
-        <input
-          id="visited-on"
-          type="date"
-          value={visitedOn}
-          max={today()}
-          aria-describedby="visited-on-hint"
-          onChange={(e) => setVisitedOn(e.target.value)}
-          className="rounded-md border border-line bg-card px-2 py-1"
-        />
-        <span id="visited-on-hint" className="text-xs text-muted">
-          Leave empty for today.
-        </span>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-4 rounded-xl border border-line bg-card p-4">
+          <AspectRating aspect="Safety" value={safety} onChange={setSafety} required />
+          <div className="flex flex-col gap-3 border-t border-line pt-4">
+            <p className="flex items-center justify-between">
+              <span className="font-serif text-xl">Rate other Aspects</span>
+              <span className="rounded-full bg-forest-50 px-2 py-0.5 text-xs text-forest-800">Optional</span>
+            </p>
+            {(Object.keys(OPTIONAL_ASPECTS) as OptionalAspect[]).map((aspect) => {
+              const key = OPTIONAL_ASPECTS[aspect];
+              return (
+                <AspectRating
+                  key={aspect}
+                  aspect={ASPECT_TEXT[aspect]}
+                  value={ratings[key]}
+                  onChange={(score) => setRatings((current) => ({ ...current, [key]: score }))}
+                />
+              );
+            })}
+          </div>
+          <label className="flex flex-col gap-1 border-t border-line pt-4 text-sm font-medium">
+            Tourism Type
+            <select
+              required
+              value={tourismType}
+              onChange={(e) => setTourismType(e.target.value as TourismType)}
+              className={`${field} font-normal`}
+            >
+              <option value="">Choose…</option>
+              {(Object.keys(TOURISM_TYPE_TEXT) as TourismType[]).map((type) => (
+                <option key={type} value={type}>
+                  {TOURISM_TYPE_TEXT[type]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+        <section className="flex flex-col gap-4 self-start rounded-xl border border-line bg-card p-4">
+          <h2 className="text-2xl">About your Review</h2>
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="visited-on" className="font-medium">
+              Day you visited
+            </label>
+            <input
+              id="visited-on"
+              type="date"
+              value={visitedOn}
+              max={today()}
+              aria-describedby="visited-on-hint"
+              onChange={(e) => setVisitedOn(e.target.value)}
+              className={field}
+            />
+            <span id="visited-on-hint" className="text-xs text-muted">
+              Leave empty for today.
+            </span>
+          </div>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Your Review
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={4}
+              className={`${field} font-normal`}
+            />
+          </label>
+          <div className="flex flex-col gap-1 text-sm">
+            <label className="flex flex-col gap-1 font-medium">
+              Photos
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                aria-describedby="photos-hint"
+                onChange={(e) => setPhotos(Array.from(e.target.files ?? []))}
+                className="rounded-md border border-dashed border-line bg-paper px-3 py-2 font-normal"
+              />
+            </label>
+            <span id="photos-hint" className="text-xs text-muted">
+              Up to 10. An Automated Check screens every Review with text and every Photo; location and camera details
+              are removed from Photos before they&apos;re published.
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+            <p className="text-xs text-muted">With text, it&apos;s public once it passes the Automated Check.</p>
+            <button
+              type="submit"
+              disabled={loading || addingPhotos}
+              className="rounded-md bg-forest-900 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800 disabled:opacity-60"
+            >
+              {addingPhotos ? "Adding Photos…" : "Post Review"}
+            </button>
+          </div>
+        </section>
       </div>
-      <label className="flex flex-col gap-1">
-        Your Review
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={4}
-          className="rounded-md border border-line bg-card px-2 py-1"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        Photos
-        <input
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => setPhotos(Array.from(e.target.files ?? []))}
-        />
-      </label>
-      <button
-        type="submit"
-        disabled={loading || addingPhotos}
-        className="self-start rounded bg-forest-900 px-3 py-2 text-white"
-      >
-        {addingPhotos ? "Adding Photos…" : "Post Review"}
-      </button>
     </form>
   );
 }
@@ -252,25 +287,40 @@ function AspectRating({
   required?: boolean;
 }) {
   const id = `aspect-${aspect.toLowerCase()}`;
+  const chip =
+    "relative grid h-8 min-w-8 cursor-pointer place-items-center rounded-md border border-line bg-paper px-2 text-sm has-checked:border-forest-900 has-checked:bg-forest-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-forest-700";
   return (
-    <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap items-center gap-3">
-      <span id={id} className="w-28 font-medium">
+    <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap items-center gap-2">
+      <span id={id} className={required ? "w-full font-serif text-xl" : "w-28 text-sm font-medium"}>
         {aspect}
+        {required && (
+          <span aria-hidden="true" className="text-avoid">
+            {" "}
+            *
+          </span>
+        )}
       </span>
       {!required && (
-        <label className="flex items-center gap-1">
-          <input type="radio" name={id} checked={value === null} onChange={() => onChange(null)} />
+        <label className={chip}>
+          <input
+            type="radio"
+            name={id}
+            checked={value === null}
+            onChange={() => onChange(null)}
+            className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+          />
           Not rated
         </label>
       )}
       {SCORES.map((score) => (
-        <label key={score} className="flex items-center gap-1">
+        <label key={score} className={chip}>
           <input
             type="radio"
             name={id}
             required={required}
             checked={value === score}
             onChange={() => onChange(score)}
+            className="absolute inset-0 cursor-pointer appearance-none opacity-0"
           />
           {score}
         </label>

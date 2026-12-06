@@ -9,6 +9,7 @@ test("three Reports take a Review down, a Moderator rejects it, and its author i
   await author.getByRole("link", { name: "Add a Place" }).click();
   await expect(author.locator(".maplibregl-canvas")).toBeVisible();
   await author.getByRole("region", { name: "Map of Places" }).click({ position: { x: 200, y: 150 } });
+  await author.getByRole("button", { name: "Confirm pin" }).click();
   const place = `Hell's Gate ${tag}`;
   await author.getByLabel("Name").fill(place);
   await author.getByLabel("Place Kind").selectOption("Park/Reserve");
@@ -37,11 +38,13 @@ test("three Reports take a Review down, a Moderator rejects it, and its author i
     await reporter.goto(placeUrl);
     const reviews = reporter.getByRole("list", { name: "Reviews" });
     await expect(reviews.getByText(text)).toBeVisible();
-    await reviews.getByRole("button", { name: "Report" }).click();
-    await reviews.getByLabel("Why are you reporting it?").selectOption("Spam");
-    await reviews.getByRole("button", { name: "Send Report" }).click();
-    if (n < 3) await expect(reviews.getByText("Reported. Thanks for telling us.")).toBeVisible();
-    else await expect(reviews.getByText(text)).toBeHidden(); // the third Report takes it down, off this page too
+    await reviews.getByRole("link", { name: "Report" }).click();
+    await reporter.getByRole("radio", { name: /Spam/ }).check();
+    await reporter.getByRole("button", { name: "Send Report" }).click();
+    await expect(reporter.getByRole("status")).toHaveText("Report sent. Thanks for telling us.");
+    await reporter.getByRole("link", { name: `Back to ${place}` }).click();
+    await expect(reporter.getByRole("heading", { name: place })).toBeVisible();
+    if (n === 3) await expect(reviews.getByText(text)).toBeHidden(); // the third Report took it down
   }
 
   // The third Report hid it: other visitors no longer see it; its author sees it waiting for a Moderator.

@@ -56,3 +56,12 @@ export const REPORT_REASON_TEXT: Record<ReportReason, string> = {
   PERSONAL_INFO: "Personal info",
   OTHER: "Other",
 };
+
+/** What each Report Reason covers, shown under it on the Report page. */
+export const REPORT_REASON_HINT: Record<ReportReason, string> = {
+  SPAM: "Ads, touting for business, or the same text again and again",
+  ABUSIVE: "Threats, hate speech or harassment",
+  EXPLICIT: "Sexual or graphic content",
+  PERSONAL_INFO: "Phone numbers, emails or home addresses",
+  OTHER: "Anything else that breaks the rules",
+};

@@ -4,6 +4,7 @@ import { SignInPage } from "@/auth/SignInPage";
 import { SignUpPage } from "@/auth/SignUpPage";
 import { Layout } from "@/Layout";
 import { ModerationPage } from "@/moderation/ModerationPage";
+import { ReportPage } from "@/moderation/Report";
 import { AddPlacePage } from "@/places/AddPlacePage";
 import { BoundaryPage } from "@/places/BoundaryPage";
 import { MapPage } from "@/places/MapPage";
@@ -23,6 +24,8 @@ export const routes: RouteObject[] = [
       { path: "places/:placeId/review", element: <WriteReviewPage /> },
       { path: "my-reviews", element: <MyReviewsPage /> },
       { path: "moderation", element: <ModerationPage /> },
+      { path: "reviews/:reviewId/report", element: <ReportPage kind="Review" /> },
+      { path: "photos/:photoId/report", element: <ReportPage kind="Photo" /> },
       { path: "notifications", element: <NotificationsPage /> },
       { path: "sign-in", element: <SignInPage /> },
       { path: "sign-up", element: <SignUpPage /> },
