@@ -193,6 +193,7 @@ type Mutation {
   createReview(data: CreateReviewInput!): GQLReview!
   voteReview(data: VoteInput!): GQLReview!
   requestPhotoUpload(reviewId: UUID!, contentType: String!): GQLPhotoUpload!
+  cancelPhotoUpload(photoId: UUID!): Boolean!
   confirmPhotoUpload(photoId: UUID!): GQLPhoto!
   reportReview(reviewId: UUID!, reason: ReportReason!): Boolean!
   reportPhoto(photoId: UUID!, reason: ReportReason!): Boolean!

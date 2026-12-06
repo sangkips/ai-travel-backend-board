@@ -64,6 +64,24 @@ class PhotoRepository:
         else:
             await self.db.flush()
 
+    async def reject_unconfirmed(self, photo_id: uuid.UUID, reason: str) -> bool:
+        """Reject a Photo at confirm (its upload unusable); False if it's gone or was confirmed meanwhile.
+
+        Conditional, like ``mark_confirmed``, so it can't race a cancel or the hourly cleanup.
+        """
+        updated = await self.db.execute(
+            update(Photo)
+            .where(
+                Photo.id == photo_id,
+                Photo.moderation_status == ModerationStatus.PENDING,
+                Photo.next_check_at.is_(None),
+            )
+            .values(moderation_status=ModerationStatus.REJECTED, moderation_reason=reason, files_due=True)
+            .returning(Photo.id)
+        )
+        await self.db.commit()
+        return updated.scalar_one_or_none() is not None
+
     async def get_visible_for_update(self, photo_id: uuid.UUID) -> Photo | None:
         """A Photo anyone may see (it and its Review Approved), locked until the transaction ends; else None."""
         stmt = (
@@ -268,6 +286,23 @@ class PhotoRepository:
         for photo in rows.scalars():
             found[photo.review_id].append(photo)
         return found
+
+    async def delete_upload_request(self, photo_id: uuid.UUID) -> bool:
+        """Delete a requested Photo whose upload was never confirmed; False if it's gone or already confirmed.
+
+        Conditional, like ``mark_confirmed``, so a cancel and a confirm can't both win.
+        """
+        deleted = await self.db.execute(
+            delete(Photo)
+            .where(
+                Photo.id == photo_id,
+                Photo.moderation_status == ModerationStatus.PENDING,
+                Photo.next_check_at.is_(None),  # set when the upload is confirmed
+            )
+            .returning(Photo.id)
+        )
+        await self.db.commit()
+        return deleted.scalar_one_or_none() is not None
 
     async def delete_unconfirmed(self, created_before: datetime) -> list[uuid.UUID]:
         """Delete Photos requested before ``created_before`` whose upload was never confirmed; return their ids."""
