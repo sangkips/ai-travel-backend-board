@@ -5,6 +5,7 @@ import { SignUpPage } from "@/auth/SignUpPage";
 import { Layout } from "@/Layout";
 import { ModerationPage } from "@/moderation/ModerationPage";
 import { AddPlacePage } from "@/places/AddPlacePage";
+import { BoundaryPage } from "@/places/BoundaryPage";
 import { MapPage } from "@/places/MapPage";
 import { PlacePage } from "@/places/PlacePage";
 import { MyReviewsPage } from "@/reviews/MyReviewsPage";
@@ -18,6 +19,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <MapPage /> },
       { path: "places/new", element: <AddPlacePage /> },
       { path: "places/:placeId", element: <PlacePage /> },
+      { path: "places/:placeId/boundary", element: <BoundaryPage /> },
       { path: "places/:placeId/review", element: <WriteReviewPage /> },
       { path: "my-reviews", element: <MyReviewsPage /> },
       { path: "moderation", element: <ModerationPage /> },

@@ -97,6 +97,8 @@ W4a built: a Report control on other visitors' Approved Reviews and on Gallery P
 
 W4b (agreed 2026-12-06): the API's `boundary` field ships first, in its own PR (`Place.boundary`: corners in order, `null` without one). Then the web tools: a Boundary drawn by clicking corners (Undo, Clear, Save Boundary with 3 or more, Remove Boundary; the current one loads as the start), Cover Photo, and Parent Place for Moderators and the Place's Discoverer (`isDiscoveredByMe`). Seams: component tests (the fake map clicks corners), plus one browser test: a Moderator draws a Boundary on the real map, and a Place added inside it is offered that Place as its Parent.
 
+W4b built (web): a Place tools section on the Place page; the Boundary editor at `/places/:id/boundary`; "Make Photo N the Cover Photo" under each Gallery Photo and "Use the automatic Cover Photo" (the API doesn't say whether the Cover was chosen, so it's offered whenever there is one); Parent Place choices are the Places whose Boundary covers this one (never the Place or its Child Places; deeper descendants are refused by the API with its message), plus its current Parent, or none. The third Report takes a Review off the reporter's page too, along with its thanks: W5's Report page can confirm instead.
+
 ## Not in this plan
 
 Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).

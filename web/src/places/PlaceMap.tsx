@@ -46,6 +46,8 @@ export function PlaceMap(props: {
   /** Clicking the map picks a point (adding a Place); `picked` shows it as a pin. */
   onPick?(point: LatLng): void;
   picked?: LatLng | null;
+  /** A Boundary being drawn: its corners, in order, each shown as a numbered pin. */
+  corners?: LatLng[];
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
@@ -124,6 +126,24 @@ export function PlaceMap(props: {
       marker.remove();
     };
   }, [picked]);
+
+  const corners = props.corners;
+  useEffect(() => {
+    const current = map.current;
+    if (!current || !corners) return;
+    const markers = corners.map((corner, i) => {
+      const element = document.createElement("div");
+      element.setAttribute("role", "img");
+      element.setAttribute("aria-label", `Corner ${i + 1}`);
+      element.textContent = String(i + 1);
+      // A click on a corner isn't a click on the map: it would add another corner on top of this one.
+      element.addEventListener("click", (event) => event.stopPropagation());
+      element.className =
+        "flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-indigo-600 text-[10px] text-white shadow";
+      return new Marker({ element }).setLngLat([corner.lng, corner.lat]).addTo(current);
+    });
+    return () => markers.forEach((marker) => marker.remove());
+  }, [corners]);
 
   return <div ref={container} role="region" aria-label="Map of Places" className="h-[60vh] w-full rounded border" />;
 }
