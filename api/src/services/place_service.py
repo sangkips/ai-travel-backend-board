@@ -203,9 +203,9 @@ class PlaceService:
             if compute_safety_label(p.average_safety_score, p.safety_rating_count) != before.get(p.id)
         ]
 
-    async def get_my_places(self, user_id: uuid.UUID) -> list[PlaceListItem]:
-        """Return all places added by the authenticated user."""
-        places = await self._places.get_by_creator(user_id)
+    async def get_my_places(self, user_id: uuid.UUID, limit: int | None = None) -> list[PlaceListItem]:
+        """Return the places added by the authenticated user, newest first (at most ``limit``, if given)."""
+        places = await self._places.get_by_creator(user_id, limit=limit)
         return [self._to_list_item(p) for p in places]
 
     # ------------------------------------------------------------------

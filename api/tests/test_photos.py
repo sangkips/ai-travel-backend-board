@@ -364,3 +364,97 @@ async def test_the_author_is_notified_when_the_automated_check_rejects_their_pho
 
     d = await data(client, "{ notifications { kind photoId reason } }", token=author)
     assert d["notifications"] == [{"kind": "PHOTO_REJECTED", "photoId": photo["id"], "reason": "Explicit content"}]
+
+
+async def _storage_cannot_move_files(monkeypatch) -> None:
+    """Make every move of a Photo's files fail, as during an object storage outage."""
+    from src.repositories.photo_storage_repository import PhotoStorageRepository
+
+    async def outage(self, *args, **kwargs):
+        raise ConnectionError("object storage unreachable")
+
+    monkeypatch.setattr(PhotoStorageRepository, "move_files", outage)
+
+
+async def test_an_approved_photo_joins_the_gallery_only_once_its_files_are_public(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.worker import sync_photo_files
+
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+    review_id = await review(client, author, place_id, safety=5)
+    with monkeypatch.context() as patch:
+        await _storage_cannot_move_files(patch)
+        photo = await upload_photo(client, author, review_id, jpeg_with_location())
+
+        assert photo["moderationStatus"] == "APPROVED"
+        assert await _gallery(client, place_id) == []  # its files still wait privately: they'd fail to load
+
+    await sync_photo_files()  # the sweeper retries once storage is back
+
+    assert await _gallery(client, place_id) == [photo["id"]]
+
+
+async def test_a_photo_becomes_the_cover_only_once_its_files_are_public(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.worker import sync_photo_files
+
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+    review_id = await review(client, author, place_id, safety=5)
+    cover = f'{{ place(placeId: "{place_id}") {{ coverPhoto {{ id }} }} }}'
+    with monkeypatch.context() as patch:
+        await _storage_cannot_move_files(patch)
+        photo = await upload_photo(client, author, review_id, jpeg_with_location())
+
+        assert (await data(client, cover))["place"]["coverPhoto"] is None
+
+    await sync_photo_files()
+
+    assert (await data(client, cover))["place"]["coverPhoto"] == {"id": photo["id"]}
+
+
+async def test_the_author_sees_whether_a_photo_is_published_yet(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.worker import sync_photo_files
+
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+    review_id = await review(client, author, place_id, safety=5)
+
+    async def published() -> bool:
+        d = await data(client, "{ myReviews { photos { isPublished } } }", token=author)
+        return d["myReviews"][0]["photos"][0]["isPublished"]
+
+    with monkeypatch.context() as patch:
+        await _storage_cannot_move_files(patch)
+        await upload_photo(client, author, review_id, jpeg_with_location())
+
+        assert await published() is False  # Approved, but its files aren't public yet
+
+    await sync_photo_files()
+
+    assert await published() is True
+
+
+async def test_others_see_a_reviews_photo_only_once_its_files_are_public(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.worker import sync_photo_files
+
+    place_id = await create_place(client, await sign_up(client))
+    author = await sign_up(client)
+    review_id = await review(client, author, place_id, safety=5)
+    reviews = f'{{ placeReviews(placeId: "{place_id}") {{ photos {{ id }} }} }}'
+    with monkeypatch.context() as patch:
+        await _storage_cannot_move_files(patch)
+        photo = await upload_photo(client, author, review_id, jpeg_with_location())
+
+        assert (await data(client, reviews))["placeReviews"] == [{"photos": []}]
+
+    await sync_photo_files()
+
+    assert (await data(client, reviews))["placeReviews"] == [{"photos": [{"id": photo["id"]}]}]

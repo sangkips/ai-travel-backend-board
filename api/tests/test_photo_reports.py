@@ -256,3 +256,19 @@ async def test_a_photo_whose_files_were_half_moved_can_still_be_hidden_and_resto
     assert photo["id"] not in await gallery_ids(client, place_id)
     await moderate_photo(client, await sign_up_moderator(client), photo["id"], "APPROVE")
     assert await fetch_status(photo["url"]) == 200
+
+
+async def test_a_photo_not_yet_published_cannot_be_reported(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage, monkeypatch
+):
+    from src.repositories.photo_storage_repository import PhotoStorageRepository
+
+    async def outage(self, *args, **kwargs):
+        raise ConnectionError("object storage unreachable")
+
+    monkeypatch.setattr(PhotoStorageRepository, "move_files", outage)  # its files can't be made public yet
+    photo, _, _ = await published_photo(client)
+
+    reply = await report_photo(client, await sign_up(client), photo["id"])
+
+    assert reply["errors"][0]["message"] == f"Photo {photo['id']} not found"  # nobody could have seen it

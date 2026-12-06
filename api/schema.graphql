@@ -81,6 +81,11 @@ type GQLPhoto {
   thumbnailUrl: String!
   moderationStatus: ModerationStatus!
   moderationReason: String
+
+  """
+  Its files are public, so url and thumbnailUrl load; a decision commits before they move.
+  """
+  isPublished: Boolean!
   createdAt: DateTime!
 }
 
@@ -237,7 +242,7 @@ type Query {
   nearbyPlaces(lat: Float!, lng: Float!, radiusKm: Float! = 10, minSafetyScore: Float = null, tourismType: TourismType = null, aspectMinimums: [AspectMinimumInput!] = null, kinds: [PlaceKind!] = null, insidePlaceId: UUID = null, limit: Int! = 20, offset: Int! = 0): [GQLPlace!]!
   placeReviews(placeId: ID!, limit: Int! = 20, offset: Int! = 0): [GQLReview!]!
   myReviews(limit: Int! = 20): [GQLReview!]!
-  myPlaces: [GQLPlace!]!
+  myPlaces(limit: Int! = 50): [GQLPlace!]!
   suggestedParentPlaces(lat: Float!, lng: Float!): [GQLPlace!]!
   possibleDuplicates(name: String!, lat: Float!, lng: Float!, parentPlaceId: UUID = null): [GQLPlace!]!
   moderatorQueue(limit: Int! = 50, offset: Int! = 0): GQLModeratorQueue!

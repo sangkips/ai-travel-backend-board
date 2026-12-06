@@ -74,6 +74,7 @@ GQLNotificationKind = strawberry.enum(NotificationKind)
 # The most Photos one gallery field returns.
 MAX_GALLERY_PAGE = 50
 MAX_QUEUE_PAGE = 50
+MAX_MY_PAGE = 50  # myReviews and myPlaces
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +123,9 @@ class GQLPhoto:
     thumbnail_url: str
     moderation_status: GQLModerationStatus  # type: ignore[valid-type]
     moderation_reason: str | None
+    is_published: bool = strawberry.field(
+        description="Its files are public, so url and thumbnailUrl load; a decision commits before they move."
+    )
     created_at: datetime
 
 
@@ -473,6 +477,7 @@ def _gql_photo(p) -> GQLPhoto:
         thumbnail_url=p.thumbnail_url,
         moderation_status=p.moderation_status,
         moderation_reason=p.moderation_reason,
+        is_published=p.is_published,
         created_at=p.created_at,
     )
 
@@ -625,8 +630,10 @@ class Query:
 
     @strawberry.field
     async def my_reviews(self, info: Info, limit: int = 20) -> list[GQLReview]:
-        """Return reviews written by the authenticated user."""
+        """Return reviews written by the authenticated user, newest first, at most ``limit`` (up to 50)."""
         user = _require_user(info)
+        if not 1 <= limit <= MAX_MY_PAGE:
+            raise GraphQLError(f"limit must be between 1 and {MAX_MY_PAGE}")
         service = ReviewService(
             ReviewRepository(info.context["db"]),
             PlaceRepository(info.context["db"]),
@@ -636,11 +643,13 @@ class Query:
         return [_gql_review(r) for r in reviews]
 
     @strawberry.field
-    async def my_places(self, info: Info) -> list[GQLPlace]:
-        """Return places added by the authenticated user."""
+    async def my_places(self, info: Info, limit: int = 50) -> list[GQLPlace]:
+        """Return the Places the authenticated user added, newest first, at most ``limit`` (up to 50)."""
         user = _require_user(info)
+        if not 1 <= limit <= MAX_MY_PAGE:
+            raise GraphQLError(f"limit must be between 1 and {MAX_MY_PAGE}")
         service = PlaceService(PlaceRepository(info.context["db"]))
-        places = await service.get_my_places(user["user_id"])
+        places = await service.get_my_places(user["user_id"], limit=limit)
         return [_gql_place(p) for p in places]
 
     @strawberry.field

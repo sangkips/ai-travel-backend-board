@@ -10,7 +10,7 @@ import { Notifications } from "./NotificationsPage";
 
 const MyPlacesDocument = graphql(`
   query MyPlaces {
-    myPlaces {
+    myPlaces(limit: 50) {
       id
       name
       kind
