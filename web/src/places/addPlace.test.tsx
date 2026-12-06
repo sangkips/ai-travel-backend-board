@@ -199,6 +199,141 @@ describe("adding a Place", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("goes back to the pin with the browser's Back, and forward again, keeping what you entered", async () => {
+    signedIn();
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+
+    await act(() => router.navigate(-1)); // the browser's Back
+
+    expect(await screen.findByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
+    expect(screen.getByText(/Pin at -1\.28900, 36\.81600/)).toBeInTheDocument();
+
+    await act(() => router.navigate(1)); // and Forward
+
+    expect(await screen.findByRole("heading", { name: "Name the Place." })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Uhuru Park");
+    expect(screen.getByLabelText("Place Kind")).toHaveValue("ATTRACTION");
+  });
+
+  it("doesn't carry why the Place was refused back to the pin with the browser's Back", async () => {
+    signedIn();
+    server.use(
+      api.mutation("CreatePlace", () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'You\'ve already added a Place called "Uhuru Park"' }] }),
+      ),
+    );
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await screen.findByRole("alert");
+
+    await act(() => router.navigate(-1));
+
+    await screen.findByRole("heading", { name: "Drop a pin." });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("doesn't show the refusal again when Forward returns to the name", async () => {
+    signedIn();
+    server.use(
+      api.mutation("CreatePlace", () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'You\'ve already added a Place called "Uhuru Park"' }] }),
+      ),
+    );
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Change pin" }));
+    await screen.findByRole("heading", { name: "Drop a pin." });
+
+    await act(() => router.navigate(1));
+
+    await screen.findByRole("heading", { name: "Name the Place." });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("asks to confirm the pin when step 2's link is opened without one", async () => {
+    signedIn();
+    renderApp("/places/new?step=name"); // e.g. Back from a Possible Duplicate's page, or a reload
+
+    await screen.findByRole("region", { name: "Map of Places" });
+    act(() => maps[0]!.clickAt(-1.289, 36.816));
+
+    expect(await screen.findByRole("button", { name: "Confirm pin" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
+  });
+
+  it("asks to confirm a pin moved after Back before Forward goes on to name it", async () => {
+    signedIn();
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await act(() => router.navigate(-1));
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    act(() => maps.at(-1)!.clickAt(-1.3, 36.8)); // moved
+    await act(() => router.navigate(1));
+
+    expect(await screen.findByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
+    expect(screen.getByText(/Pin at -1\.30000, 36\.80000/)).toBeInTheDocument();
+  });
+
+  it("starts a new Place from the Main navigation's Add a Place link", async () => {
+    signedIn();
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Add a Place" }),
+    );
+
+    expect(await screen.findByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
+    expect(screen.getByText("No pin yet.")).toBeInTheDocument();
+    await dropPin(user, -1.3, 36.8);
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("starts a new Place from the Add a Place link on step 1 too", async () => {
+    signedIn();
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await act(() => router.navigate(-1)); // back on step 1, at /places/new
+    await screen.findByRole("heading", { name: "Drop a pin." });
+
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Add a Place" }),
+    );
+
+    expect(await screen.findByText("No pin yet.")).toBeInTheDocument();
+  });
+
+  it("opens the map on the pin when Back returns to it", async () => {
+    signedIn();
+    const { user, router } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.25, 36.75); // off the map's Nairobi start
+
+    await act(() => router.navigate(-1));
+    await screen.findByRole("region", { name: "Map of Places" });
+
+    expect(maps.at(-1)!.getCenter()).toEqual({ lat: -1.25, lng: 36.75 });
+  });
+
   it("leaves the map where it is when you drop the pin", async () => {
     signedIn();
     renderApp("/places/new");
