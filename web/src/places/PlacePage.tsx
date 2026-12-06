@@ -7,6 +7,7 @@ import { ReportPhoto } from "@/moderation/Report";
 import { isPlaceId } from "./ids";
 import { ASPECT_TEXT, PLACE_KIND_TEXT, SAFETY_LABEL_TEXT } from "./labels";
 import { PlaceReviews } from "./PlaceReviews";
+import { MakeCoverPhoto, PlaceTools } from "./PlaceTools";
 
 const PlaceDocument = graphql(`
   query Place($placeId: ID!) {
@@ -14,6 +15,9 @@ const PlaceDocument = graphql(`
       id
       name
       kind
+      lat
+      lng
+      isDiscoveredByMe
       safetyLabel
       aspects {
         aspect
@@ -119,6 +123,7 @@ export function PlacePage() {
                   />
                 </a>
                 {me && <ReportPhoto photoId={photo.id} name={`Photo ${i + 1}`} />}
+                <MakeCoverPhoto placeId={place.id} photoId={photo.id} name={`Photo ${i + 1}`} />
               </li>
             ))}
           </ul>
@@ -143,6 +148,7 @@ export function PlacePage() {
           </Link>
         </section>
       )}
+      <PlaceTools key={`tools-${place.id}`} place={place} />
       <Link to={`/places/${place.id}/review`} className="self-start rounded bg-slate-900 px-3 py-2 text-sm text-white">
         Write a Review
       </Link>
