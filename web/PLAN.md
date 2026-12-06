@@ -111,6 +111,8 @@ Agreed 2026-12-06: apply `designs/saftrail.png` (dark green header, cream backgr
 
 Left out, as the API has nothing behind them (later tickets): search by name, the queue's Pending/Resolved tabs, the "Kenya" and "Demo" badges. UI copy keeps GLOSSARY.md's words where the design differs (Place Kind, not Category; Reject, not Remove; Approved, not Published; Needs Review, not Flagged). The 1–5 Safety rating stays (the design's Safe/Caution/Avoid picker isn't adopted).
 
+W5b built: Add a Place in two steps (the way back to step 1 is "Change pin", which keeps the name and Place Kind; the browser's Back leaves the page, as the steps aren't in the URL); the Report page, which says what is being reported only when opened from the Place page (the API has no Review or Photo lookup by id; opened directly it says "A Review on SafeTrail"); the Review form in two cards with the scores as chips, its heading still "Review <Place>".
+
 Seams: the existing component and browser tests stay as regression guards for pure styling (they find things by role and label); each new behaviour gets a failing component test first.
 
 ## Not in this plan

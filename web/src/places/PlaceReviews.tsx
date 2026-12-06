@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
-import { ReportReview } from "@/moderation/Report";
+import { ReportReviewLink } from "@/moderation/Report";
 import { formatDay, ModerationNote } from "@/reviews/parts";
 
 const PlaceReviewsDocument = graphql(`
@@ -42,7 +42,7 @@ const PAGE = 10;
  * A Place's Reviews (Approved ones newest first, plus your own in any status), a page at a time.
  * Render it keyed by the Place, so paging state never carries over to another Place.
  */
-export function PlaceReviews({ placeId }: { placeId: string }) {
+export function PlaceReviews({ placeId, placeName }: { placeId: string; placeName: string }) {
   const { me } = useAuth();
   const { data, error, fetchMore } = useQuery(PlaceReviewsDocument, {
     variables: { placeId, limit: PAGE, offset: 0 },
@@ -98,7 +98,14 @@ export function PlaceReviews({ placeId }: { placeId: string }) {
             {me && review.authorId !== me.id ? (
               <>
                 <Votes review={review} />
-                {review.moderationStatus === "APPROVED" && <ReportReview reviewId={review.id} />}
+                {review.moderationStatus === "APPROVED" && (
+                  <ReportReviewLink
+                    reviewId={review.id}
+                    placeId={placeId}
+                    placeName={placeName}
+                    about={`Review by ${review.authorName ?? "a former member"} · visited ${formatDay(review.visitedOn)}`}
+                  />
+                )}
               </>
             ) : (
               review.moderationStatus === "APPROVED" && (

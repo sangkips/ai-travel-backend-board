@@ -133,13 +133,13 @@ export function MapPage() {
         {(Object.keys(PLACE_KIND_TEXT) as PlaceKind[]).map((kind) => (
           <label
             key={kind}
-            className="cursor-pointer rounded-full border border-line bg-card px-3 py-1 has-checked:border-forest-900 has-checked:bg-forest-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-forest-700"
+            className="relative cursor-pointer rounded-full border border-line bg-card px-3 py-1 has-checked:border-forest-900 has-checked:bg-forest-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-forest-700"
           >
             <input
               type="checkbox"
               checked={kinds.includes(kind)}
               onChange={() => toggleKind(kind)}
-              className="sr-only"
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
             />
             {PLACE_KIND_TEXT[kind]}
           </label>

@@ -13,6 +13,7 @@ test("a visitor writes a Review of a Place they added, and sees it published onc
   await page.getByRole("link", { name: "Add a Place" }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await page.getByRole("region", { name: "Map of Places" }).click({ position: { x: 200, y: 150 } });
+  await page.getByRole("button", { name: "Confirm pin" }).click();
   const place = `Karura Forest ${tag}`;
   await page.getByLabel("Name").fill(place);
   await page.getByLabel("Place Kind").selectOption("Park/Reserve");

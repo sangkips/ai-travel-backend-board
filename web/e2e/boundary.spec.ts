@@ -15,6 +15,7 @@ test("a Moderator draws a Boundary on the map, and a Place added inside it is of
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   const addMap = page.getByRole("region", { name: "Map of Places" });
   await addMap.click({ position: { x: 320, y: 220 } });
+  await page.getByRole("button", { name: "Confirm pin" }).click();
   const reserve = `Oloolua Forest ${tag}`;
   await page.getByLabel("Name").fill(reserve);
   await page.getByLabel("Place Kind").selectOption("Park/Reserve");
@@ -46,5 +47,6 @@ test("a Moderator draws a Boundary on the map, and a Place added inside it is of
   await page.goto("/places/new");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await page.getByRole("region", { name: "Map of Places" }).click({ position: { x: 326, y: 226 } });
+  await page.getByRole("button", { name: "Confirm pin" }).click();
   await expect(page.getByRole("radio", { name: `Inside ${reserve}` })).toBeVisible();
 });

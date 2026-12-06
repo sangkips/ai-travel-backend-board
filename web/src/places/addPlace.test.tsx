@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { maps } from "@/test/fakeMaplibre";
@@ -21,6 +21,13 @@ function signedIn() {
   );
 }
 
+/** Step 1: click the map where the Place is, then confirm the pin. */
+async function dropPin(user: ReturnType<typeof renderApp>["user"], lat: number, lng: number, map = maps.at(-1)!) {
+  act(() => map.clickAt(lat, lng));
+  await user.click(screen.getByRole("button", { name: "Confirm pin" }));
+  await screen.findByRole("heading", { name: "Name the Place." });
+}
+
 describe("adding a Place", () => {
   it("asks a signed-out visitor to sign in first", async () => {
     renderApp("/places/new");
@@ -37,7 +44,7 @@ describe("adding a Place", () => {
     expect(screen.queryByRole("link", { name: "Sign in to add a Place" })).not.toBeInTheDocument();
   });
 
-  it("adds a Place where you drop the pin, and opens it", async () => {
+  it("adds a Place in two steps: drop a pin and confirm it, then name it; and opens it", async () => {
     signedIn();
     const created: unknown[] = [];
     server.use(
@@ -47,9 +54,14 @@ describe("adding a Place", () => {
       }),
     );
     const { user, router } = renderApp("/places/new");
+    expect(await screen.findByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
     await screen.findByRole("region", { name: "Map of Places" });
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument(); // named in step 2
 
     act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await user.click(screen.getByRole("button", { name: "Confirm pin" }));
+    expect(await screen.findByRole("heading", { name: "Name the Place." })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Map of Places" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Name"), "Uhuru Park");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
     await user.click(screen.getByRole("button", { name: "Add Place" }));
@@ -88,9 +100,9 @@ describe("adding a Place", () => {
     // The loaded map has searched what's in view (its radius reaches the view's corner, not the 10 km start).
     await expect.poll(() => searched.some((radiusKm) => radiusKm !== 10)).toBe(true);
     await user.click(screen.getByRole("link", { name: "Add a Place" }));
-    await screen.findByRole("heading", { name: "Add a Place" });
+    await screen.findByRole("heading", { name: "Drop a pin." });
     await screen.findByRole("region", { name: "Map of Places" });
-    act(() => maps.at(-1)!.clickAt(-1.289, 36.816));
+    await dropPin(user, -1.289, 36.816);
     await user.type(screen.getByLabelText("Name"), "Uhuru Park");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
     await user.click(screen.getByRole("button", { name: "Add Place" }));
@@ -141,7 +153,7 @@ describe("adding a Place", () => {
     await screen.findByRole("heading", { name: "Maasai Mara" });
     await act(() => router.navigate("/places/new"));
     await screen.findByRole("region", { name: "Map of Places" });
-    act(() => maps.at(-1)!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
     await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
     await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Camp/Lodge");
@@ -154,15 +166,59 @@ describe("adding a Place", () => {
     expect(within(inside).getByRole("link", { name: /Buffalo Camp/ })).toHaveAttribute("href", `/places/${NEW_ID}`);
   });
 
-  it("asks for a pin before adding", async () => {
+  it("stops asking for a pin once you drop one", async () => {
+    signedIn();
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await user.click(screen.getByRole("button", { name: "Confirm pin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Click the map to drop a pin where the Place is");
+
+    act(() => maps[0]!.clickAt(-1.289, 36.816));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("doesn't carry why the Place was refused back to the pin", async () => {
+    signedIn();
+    server.use(
+      api.mutation("CreatePlace", () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'You\'ve already added a Place called "Uhuru Park"' }] }),
+      ),
+    );
+    const { user } = renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    await dropPin(user, -1.289, 36.816);
+    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
+    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
+    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: "Change pin" }));
+
+    await screen.findByRole("heading", { name: "Drop a pin." });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("leaves the map where it is when you drop the pin", async () => {
+    signedIn();
+    renderApp("/places/new");
+    await screen.findByRole("region", { name: "Map of Places" });
+    const before = { ...maps[0]!.getCenter() };
+
+    act(() => maps[0]!.clickAt(-1.25, 36.75)); // near the edge of the view
+
+    expect(await screen.findByText(/Pin at -1\.25000, 36\.75000/)).toBeInTheDocument();
+    expect(maps[0]!.getCenter()).toEqual(before);
+  });
+
+  it("asks for a pin before going on to name the Place", async () => {
     signedIn();
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    await user.type(screen.getByLabelText("Name"), "Uhuru Park");
-    await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
-    await user.click(screen.getByRole("button", { name: "Add Place" }));
+    await user.click(screen.getByRole("button", { name: "Confirm pin" }));
 
+    expect(screen.getByRole("heading", { name: "Drop a pin." })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Click the map to drop a pin where the Place is");
   });
 
@@ -190,7 +246,7 @@ describe("adding a Place", () => {
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
     expect(await screen.findByRole("radio", { name: "Not inside another Place" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Inside Maasai Mara" }));
     await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
@@ -218,10 +274,11 @@ describe("adding a Place", () => {
     );
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
-    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
     await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
 
-    act(() => maps[0]!.clickAt(-1.29, 36.82)); // now in Nairobi, outside the Mara
+    await user.click(screen.getByRole("button", { name: "Change pin" }));
+    await dropPin(user, -1.29, 36.82); // now in Nairobi, outside the Mara
     await expect.poll(() => screen.queryByRole("radio", { name: "Inside Maasai Mara" })).toBeNull();
     await user.type(screen.getByLabelText("Name"), "Uhuru Park");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
@@ -248,12 +305,13 @@ describe("adding a Place", () => {
     );
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
-    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
     await user.click(await screen.findByRole("radio", { name: "Inside Maasai Mara" }));
     await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Camp/Lodge");
 
-    act(() => maps[0]!.clickAt(-1.46, 35.06)); // nudged, still inside the Mara
+    await user.click(screen.getByRole("button", { name: "Change pin" }));
+    await dropPin(user, -1.46, 35.06); // nudged, still inside the Mara
     await user.click(screen.getByRole("button", { name: "Add Place" }));
     answerMovedPin();
     await screen.findByRole("radio", { name: "Inside Maasai Mara" });
@@ -266,10 +324,10 @@ describe("adding a Place", () => {
   it("says so when the Parent Places for the pin can't be found", async () => {
     signedIn();
     server.use(api.query("SuggestedParentPlaces", () => HttpResponse.error()));
-    renderApp("/places/new");
+    const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/Parent Place/);
   });
@@ -294,7 +352,7 @@ describe("adding a Place", () => {
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    act(() => maps[0]!.clickAt(-1.45, 35.05));
+    await dropPin(user, -1.45, 35.05);
     await user.type(screen.getByLabelText("Name"), "Buffalo Camp");
 
     const duplicates = await screen.findByRole("list", { name: "This may already be on SafeTrail" });
@@ -314,7 +372,7 @@ describe("adding a Place", () => {
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await dropPin(user, -1.289, 36.816);
     await user.type(screen.getByLabelText("Name"), "Uhuru Park");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
     await user.click(screen.getByRole("button", { name: "Add Place" }));
@@ -334,7 +392,7 @@ describe("adding a Place", () => {
     const { user } = renderApp("/places/new");
     await screen.findByRole("region", { name: "Map of Places" });
 
-    act(() => maps[0]!.clickAt(-1.289, 36.816));
+    await dropPin(user, -1.289, 36.816);
     await user.type(screen.getByLabelText("Name"), "Uhuru Park");
     await user.selectOptions(screen.getByLabelText("Place Kind"), "Attraction");
     await user.click(screen.getByRole("button", { name: "Add Place" }));

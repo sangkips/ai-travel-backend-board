@@ -24,6 +24,7 @@ test("a Discoverer with the app open is told live when their Place gets a new Re
   await discoverer.getByRole("link", { name: "Add a Place" }).click();
   await expect(discoverer.locator(".maplibregl-canvas")).toBeVisible();
   await discoverer.getByRole("region", { name: "Map of Places" }).click({ position: { x: 250, y: 120 } });
+  await discoverer.getByRole("button", { name: "Confirm pin" }).click();
   const place = `Arboretum ${tag}`;
   await discoverer.getByLabel("Name").fill(place);
   await discoverer.getByLabel("Place Kind").selectOption("Park/Reserve");

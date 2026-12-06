@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@apollo/client/react";
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
@@ -63,7 +63,10 @@ export function AddPlacePage() {
 function AddPlaceForm() {
   const navigate = useNavigate();
   const [createPlace, { loading }] = useMutation(CreatePlaceDocument);
+  const [step, setStep] = useState<"pin" | "name">("pin");
   const [pin, setPin] = useState<LatLng | null>(null);
+  // Where the map opens: fixed while you drop the pin (clicking doesn't move it); back on the pin after "Change pin".
+  const [mapStart, setMapStart] = useState<LatLng>(NAIROBI);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<PlaceKind | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -87,11 +90,7 @@ function AddPlaceForm() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!pin) {
-      setError("Click the map to drop a pin where the Place is");
-      return;
-    }
-    if (!kind) return; // the browser asks for it (required)
+    if (!pin || !kind) return; // step 2 has a pin; the browser asks for a Place Kind (required)
     setError(null);
     try {
       const { data } = await createPlace({
@@ -109,98 +108,193 @@ function AddPlaceForm() {
     }
   }
 
-  return (
-    <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-3">
-      <h1 className="text-xl font-semibold">Add a Place</h1>
-      <p className="text-sm text-muted">Click the map where the Place is.</p>
-      <Suspense
-        fallback={
-          <p className="flex h-[50vh] items-center justify-center rounded-md border border-line bg-card">
-            Loading the map…
-          </p>
-        }
-      >
-        <PlaceMap center={NAIROBI} pins={NO_PINS} onSelect={ignore} onMove={ignore} onPick={setPin} picked={pin} />
-      </Suspense>
-      {error && (
-        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
-          {error}
-        </p>
-      )}
-      <label className="flex flex-col gap-1">
-        Name
-        <input
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="rounded-md border border-line bg-card px-2 py-1"
+  function changePin() {
+    if (pin) setMapStart(pin);
+    setError(null); // why the Place was refused belongs to step 2
+    setStep("pin");
+  }
+
+  const pickPin = useCallback((picked: LatLng) => {
+    setError(null); // it asked for a pin: here it is
+    setPin(picked);
+  }, []);
+
+  function confirmPin() {
+    if (!pin) {
+      setError("Click the map to drop a pin where the Place is");
+      return;
+    }
+    setError(null);
+    setStep("name");
+  }
+
+  const errorAlert = error && (
+    <p role="alert" className="rounded-md bg-avoid-50 px-3 py-2 text-avoid">
+      {error}
+    </p>
+  );
+
+  if (step === "pin")
+    return (
+      <section className="flex flex-col gap-5">
+        <StepHeader
+          step={1}
+          title="Drop a pin."
+          text="Click the map at the entrance, or the spot visitors should look for."
         />
-      </label>
-      <label className="flex flex-col gap-1">
-        Place Kind
-        <select
-          required
-          value={kind}
-          onChange={(e) => setKind(e.target.value as PlaceKind)}
-          className="rounded-md border border-line bg-card px-2 py-1"
-        >
-          <option value="">Choose…</option>
-          {(Object.keys(PLACE_KIND_TEXT) as PlaceKind[]).map((k) => (
-            <option key={k} value={k}>
-              {PLACE_KIND_TEXT[k]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {possibleDuplicates.length > 0 && (
-        <section className="rounded-md border border-caution bg-caution-50 px-3 py-2 text-sm">
-          <h2 id="possible-duplicates" className="font-medium">
-            This may already be on SafeTrail
-          </h2>
-          <ul aria-labelledby="possible-duplicates" className="mt-1 flex flex-col gap-1">
-            {possibleDuplicates.map((place) => (
-              <li key={place.id}>
-                <Link to={`/places/${place.id}`} className="underline">
-                  {place.name} ({SAFETY_LABEL_TEXT[place.safetyLabel]})
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1">If yours is a different Place, add it anyway.</p>
-        </section>
-      )}
-      {suggestions.error && (
-        <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
-          Couldn't find the Parent Places for this pin. {errorMessage(suggestions.error)}
-        </p>
-      )}
-      {suggested.length > 0 && (
-        <fieldset className="flex flex-col gap-1">
-          <legend className="font-medium">Parent Place</legend>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="parent" checked={chosenParent === null} onChange={() => setParentPlaceId(null)} />
-            Not inside another Place
+        <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+          <Suspense
+            fallback={
+              <p className="flex h-[60vh] items-center justify-center rounded-xl border border-line bg-card">
+                Loading the map…
+              </p>
+            }
+          >
+            <PlaceMap
+              center={mapStart}
+              pins={NO_PINS}
+              onSelect={ignore}
+              onMove={ignore}
+              onPick={pickPin}
+              picked={pin}
+            />
+          </Suspense>
+          <aside className="flex flex-col gap-3 self-start rounded-xl border border-line bg-card p-4">
+            <h2 className="text-2xl">Confirm the pin</h2>
+            <p className="text-sm">{pin ? <PinAt pin={pin} /> : "No pin yet."}</p>
+            <p className="text-sm text-muted">
+              Next, SafeTrail checks for Places already here and a possible Parent Place.
+            </p>
+            {errorAlert}
+            <button
+              type="button"
+              onClick={confirmPin}
+              className="self-start rounded-md bg-forest-900 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800"
+            >
+              Confirm pin
+            </button>
+          </aside>
+        </div>
+      </section>
+    );
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <StepHeader step={2} title="Name the Place." text="Use the name visitors will see on signs or maps." />
+      <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+        <section className="flex flex-col gap-3 rounded-xl border border-line bg-card p-4">
+          <h2 className="text-2xl">About the Place</h2>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Name
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="rounded-md border border-line bg-paper px-3 py-2 font-normal"
+            />
           </label>
-          {suggested.map((parent) => (
-            <label key={parent.id} className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="parent"
-                checked={chosenParent === parent.id}
-                onChange={() => setParentPlaceId(parent.id)}
-              />
-              Inside {parent.name}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      <button
-        type="submit"
-        disabled={loading || suggestions.loading}
-        className="self-start rounded bg-forest-900 px-3 py-2 text-white"
-      >
-        Add Place
-      </button>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Place Kind
+            <select
+              required
+              value={kind}
+              onChange={(e) => setKind(e.target.value as PlaceKind)}
+              className="rounded-md border border-line bg-paper px-3 py-2 font-normal"
+            >
+              <option value="">Choose…</option>
+              {(Object.keys(PLACE_KIND_TEXT) as PlaceKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {PLACE_KIND_TEXT[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {pin && (
+            <p className="flex items-center justify-between rounded-md bg-forest-50 px-3 py-2 text-sm">
+              <PinAt pin={pin} />
+              <button type="button" onClick={changePin} className="text-forest-800 underline">
+                Change pin
+              </button>
+            </p>
+          )}
+          {errorAlert}
+          <button
+            type="submit"
+            disabled={loading || suggestions.loading}
+            className="self-end rounded-md bg-forest-900 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800 disabled:opacity-60"
+          >
+            Add Place
+          </button>
+        </section>
+        <aside className="flex flex-col gap-4 self-start">
+          {possibleDuplicates.length > 0 && (
+            <section className="rounded-xl border border-caution bg-caution-50 p-4 text-sm">
+              <h2 id="possible-duplicates" className="text-lg">
+                This may already be on SafeTrail
+              </h2>
+              <ul aria-labelledby="possible-duplicates" className="mt-2 flex flex-col gap-1">
+                {possibleDuplicates.map((place) => (
+                  <li key={place.id}>
+                    <Link to={`/places/${place.id}`} className="underline">
+                      {place.name} ({SAFETY_LABEL_TEXT[place.safetyLabel]})
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2">If yours is a different Place, add it anyway.</p>
+            </section>
+          )}
+          {suggestions.error && (
+            <p role="alert" className="rounded-md bg-avoid-50 px-3 py-2 text-avoid">
+              Couldn't find the Parent Places for this pin. {errorMessage(suggestions.error)}
+            </p>
+          )}
+          {suggested.length > 0 && (
+            <fieldset className="flex flex-col gap-2 rounded-xl border border-line bg-card p-4 text-sm">
+              <legend className="float-left w-full font-serif text-lg">Parent Place</legend>
+              <p className="clear-left text-muted">Is this Place inside a larger one?</p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="parent"
+                  checked={chosenParent === null}
+                  onChange={() => setParentPlaceId(null)}
+                />
+                Not inside another Place
+              </label>
+              {suggested.map((parent) => (
+                <label key={parent.id} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="parent"
+                    checked={chosenParent === parent.id}
+                    onChange={() => setParentPlaceId(parent.id)}
+                  />
+                  Inside {parent.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </aside>
+      </div>
     </form>
+  );
+}
+
+function StepHeader({ step, title, text }: { step: 1 | 2; title: string; text: string }) {
+  return (
+    <header className="flex flex-col gap-1">
+      <p className="text-xs font-semibold tracking-wider text-forest-700 uppercase">Add a Place · Step {step} of 2</p>
+      <h1 className="text-4xl font-medium tracking-tight md:text-5xl">{title}</h1>
+      <p className="text-muted">{text}</p>
+    </header>
+  );
+}
+
+function PinAt({ pin }: { pin: LatLng }) {
+  return (
+    <span>
+      Pin at {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
+    </span>
   );
 }
