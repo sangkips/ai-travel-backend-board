@@ -174,7 +174,7 @@ describe("writing a Review", () => {
     await user.selectOptions(screen.getByLabelText("Tourism Type"), "Nature");
     await user.click(screen.getByRole("button", { name: "Post Review" }));
     await expect.poll(() => router.state.location.pathname).toBe(`/places/${PLACE}`);
-    await user.click(screen.getByRole("link", { name: "My Reviews" }));
+    await user.click(screen.getByRole("link", { name: "Activity" }));
 
     const list = await screen.findByRole("list", { name: "My Reviews" });
     expect(await within(list).findByText("Quiet at night")).toBeInTheDocument();

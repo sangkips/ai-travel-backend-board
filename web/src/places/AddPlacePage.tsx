@@ -114,9 +114,10 @@ function AddPlaceForm() {
     try {
       const { data } = await createPlace({
         variables: { data: { name, lat: pin.lat, lng: pin.lng, kind, parentPlaceId: chosenParent } },
-        // Cached searches and the Parent Place's Child Places don't know the new Place: they load again.
+        // Cached searches, your Places and the Parent Place's Child Places don't know the new Place: they load again.
         update(cache) {
           cache.evict({ fieldName: "nearbyPlaces" });
+          cache.evict({ fieldName: "myPlaces" }); // Your activity's Places
           if (chosenParent) cache.evict({ fieldName: "place", args: { placeId: chosenParent } });
           cache.gc();
         },

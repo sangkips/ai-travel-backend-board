@@ -1,7 +1,6 @@
 import { useQuery } from "@apollo/client/react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
 import type { ModerationStatus } from "@/gql/graphql";
@@ -31,30 +30,14 @@ const MyReviewsDocument = graphql(`
   }
 `);
 
-/** The Reviews you've written, newest first, each with where it stands in moderation. */
-export function MyReviewsPage() {
-  const { me, hasToken } = useAuth();
-  // A stored token whose `me` is loading or couldn't be checked (the header says why): not signed out.
-  if (!me && hasToken) return null;
-  if (!me) {
-    return (
-      <p className="mx-auto max-w-sm">
-        <Link to="/sign-in" className="underline">
-          Sign in to see your Reviews
-        </Link>
-      </p>
-    );
-  }
-  return <MyReviews />;
-}
-
-function MyReviews() {
+/** The Reviews you've written, newest first, each with where it stands in moderation (on Your activity). */
+export function MyReviews() {
   // Moderation decides later: opening the page asks again.
   const { data, error, refetch } = useQuery(MyReviewsDocument, { fetchPolicy: "cache-and-network" });
   const reviews = data?.myReviews ?? [];
   return (
-    <section className="mx-auto flex max-w-2xl flex-col gap-2">
-      <h1 className="text-xl font-semibold">My Reviews</h1>
+    <section className="flex flex-col gap-2">
+      <h2 className="text-2xl">Reviews</h2>
       {error && (
         <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {errorMessage(error)}

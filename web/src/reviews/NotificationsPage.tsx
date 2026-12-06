@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@apollo/client/react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
 import type { NotificationsQuery } from "@/gql/graphql";
@@ -30,30 +29,14 @@ const MarkNotificationReadDocument = graphql(`
 
 type Notification = NotificationsQuery["notifications"][number];
 
-/** What happened to your Reviews and the Places you discovered, newest first. */
-export function NotificationsPage() {
-  const { me, hasToken } = useAuth();
-  // A stored token whose `me` is loading or couldn't be checked (the header says why): not signed out.
-  if (!me && hasToken) return null;
-  if (!me) {
-    return (
-      <p className="mx-auto max-w-sm">
-        <Link to="/sign-in" className="underline">
-          Sign in to see your notifications
-        </Link>
-      </p>
-    );
-  }
-  return <Notifications />;
-}
-
-function Notifications() {
+/** What happened to your Reviews and the Places you discovered, newest first (on Your activity). */
+export function Notifications() {
   // Moderation decides later: opening the page asks again (the header's count shares this result).
   const { data, error } = useQuery(NotificationsDocument, { fetchPolicy: "cache-and-network" });
   const notifications = data?.notifications ?? [];
   return (
-    <section className="mx-auto flex max-w-2xl flex-col gap-2">
-      <h1 className="text-xl font-semibold">Notifications</h1>
+    <section className="flex flex-col gap-2">
+      <h2 className="text-2xl">Notifications</h2>
       {error && (
         <p role="alert" className="rounded bg-avoid-50 px-3 py-2 text-avoid">
           {errorMessage(error)}
@@ -154,7 +137,7 @@ export function NotificationsLink() {
   const name = unread > 0 ? `Notifications (${unread} unread)` : "Notifications";
   // Phones show a bell and the count, to fit the header; the name is the same everywhere.
   return (
-    <Link to="/notifications" aria-label={name} className="flex items-center gap-1">
+    <Link to="/activity?tab=notifications" aria-label={name} className="flex items-center gap-1">
       <span aria-hidden="true" className="hidden sm:inline">
         {name}
       </span>

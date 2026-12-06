@@ -96,30 +96,52 @@ function ModeratorQueue() {
     );
   if (!data) return null;
   const { reviews, photos } = data.moderatorQueue;
+  const card = "grid gap-4 rounded-xl border border-line bg-card p-4 text-sm lg:grid-cols-[1fr_18rem]";
   return (
-    <section className="flex flex-col gap-3">
-      <h1 className="text-xl font-semibold">Moderator Queue</h1>
-      {reviews.length === 0 && photos.length === 0 && <p className="text-sm text-muted">Nothing Needs Review.</p>}
-      <h2 className="text-lg font-semibold">Reviews</h2>
-      <ul aria-label="Reviews that Need Review" className="flex flex-col gap-2">
+    <section className="flex flex-col gap-5">
+      <header className="flex flex-col gap-1">
+        <p className="text-xs font-semibold tracking-wider text-forest-700 uppercase">Trust &amp; safety</p>
+        <h1 className="text-4xl font-medium tracking-tight md:text-5xl">Moderator Queue</h1>
+        <p className="text-muted">
+          What Needs Review, oldest first. Honest bad experiences of a Place should stay visible.
+        </p>
+      </header>
+      {reviews.length === 0 && photos.length === 0 && (
+        <p className="rounded-xl bg-forest-50 p-4 text-sm text-muted">Nothing Needs Review.</p>
+      )}
+      <h2 className="text-2xl">Reviews</h2>
+      <ul aria-label="Reviews that Need Review" className="flex flex-col gap-3">
         {reviews.map(({ review, reportReasons }) => (
-          <li key={review.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
-            <p className="font-medium">
-              {review.authorName ?? "A former member"} on {review.placeName} · Safety {review.safetyScore}/5
-            </p>
-            {review.text && <p>{review.text}</p>}
-            <p className="text-xs text-muted">{reportSummary(reportReasons)}</p>
+          <li key={review.id} className={card}>
+            <div className="flex flex-col gap-1">
+              <p className="font-serif text-xl">{review.placeName}</p>
+              <p className="text-xs text-muted">
+                {review.authorName ?? "A former member"} · Safety {review.safetyScore}/5
+              </p>
+              {review.text && <p className="mt-1">&ldquo;{review.text}&rdquo;</p>}
+              <p className="mt-2 rounded-md bg-caution-50 px-2 py-1 text-xs text-caution-ink">
+                {reportSummary(reportReasons)}
+              </p>
+            </div>
             <DecideReview reviewId={review.id} />
           </li>
         ))}
       </ul>
-      <h2 className="text-lg font-semibold">Photos</h2>
-      <ul aria-label="Photos that Need Review" className="flex flex-col gap-2">
+      <h2 className="text-2xl">Photos</h2>
+      <ul aria-label="Photos that Need Review" className="flex flex-col gap-3">
         {photos.map(({ photo, reportReasons, viewUrl }) => (
-          <li key={photo.id} className="rounded-md border border-line bg-card px-3 py-2 text-sm">
-            {/* A short-lived link to the private file: Photos that Need Review aren't public. */}
-            <img src={viewUrl} alt="Photo that Needs Review" className="max-h-64 rounded object-contain" />
-            <p className="text-xs text-muted">{reportSummary(reportReasons)}</p>
+          <li key={photo.id} className={card}>
+            <div className="flex flex-col gap-2">
+              {/* A short-lived link to the private file: Photos that Need Review aren't public. */}
+              <img
+                src={viewUrl}
+                alt="Photo that Needs Review"
+                className="max-h-64 self-start rounded-lg object-contain"
+              />
+              <p className="rounded-md bg-caution-50 px-2 py-1 text-xs text-caution-ink">
+                {reportSummary(reportReasons)}
+              </p>
+            </div>
             <DecidePhoto photoId={photo.id} />
           </li>
         ))}
@@ -168,31 +190,33 @@ function Decide({
     }
   }
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-2 rounded-lg bg-paper p-3">
+      <p className="font-serif text-lg">Decision</p>
       <button
         type="button"
         disabled={loading}
         onClick={() => void decide("APPROVE")}
-        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs"
+        className="rounded-md bg-forest-900 px-3 py-1.5 text-white hover:bg-forest-800 disabled:opacity-60"
       >
         Approve
       </button>
-      <label className="flex items-center gap-1 text-xs">
+      <label className="mt-1 flex flex-col gap-1 text-xs font-medium">
         Reason, for the author
         <input
           value={reason}
           onChange={(event) => setReason(event.target.value)}
-          className="rounded-md border border-line bg-card px-1"
+          className="rounded-md border border-line bg-card px-2 py-1 font-normal"
         />
       </label>
       <button
         type="button"
         disabled={loading}
         onClick={() => void decide("REJECT")}
-        className="rounded-md border border-line bg-card px-2 py-0.5 text-xs"
+        className="rounded-md border border-avoid bg-card px-3 py-1.5 text-avoid disabled:opacity-60"
       >
         Reject
       </button>
+      <p className="text-xs text-muted">The author is told why something is Rejected.</p>
       {error && (
         <span role="alert" className="text-xs text-avoid">
           {error}

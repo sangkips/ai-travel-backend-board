@@ -46,12 +46,13 @@ export function NewReviewNotice() {
       cache.evict({ fieldName: "placeReviews" }); // (keyed by page too, so every page of every Place)
       cache.evict({ fieldName: "place", args: { placeId: review.placeId } });
       cache.evict({ fieldName: "nearbyPlaces" }); // its Safety Label may have changed, on the map too
+      cache.evict({ fieldName: "myPlaces" }); // and among your Places on Your activity
       cache.gc();
     },
   });
   if (!latest) return null;
   return (
-    <p role="status" className="flex items-center gap-3 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
+    <p role="status" className="flex items-center gap-3 bg-forest-50 px-4 py-2 text-sm text-forest-900">
       <span>
         New Review of{" "}
         <Link to={`/places/${latest.placeId}`} className="underline">

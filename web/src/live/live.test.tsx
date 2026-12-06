@@ -172,6 +172,48 @@ describe("live new Review notices for Discoverers", () => {
     expect(within(notice).getByRole("link", { name: "Uhuru Park" })).toHaveAttribute("href", `/places/${PLACE}`);
   });
 
+  it("refreshes the Discoverer's Places on Your activity, whose Safety Label may have changed", async () => {
+    signedIn();
+    let published = false;
+    let publish = () => {};
+    server.use(
+      api.query("MyReviews", () => HttpResponse.json({ data: { myReviews: [] } })),
+      api.query("MyPlaces", () =>
+        HttpResponse.json({
+          data: {
+            myPlaces: [
+              {
+                __typename: "GQLPlace",
+                id: PLACE,
+                name: "Uhuru Park",
+                kind: "PARK_RESERVE",
+                safetyLabel: published ? "AVOID" : "CAUTION",
+              },
+            ],
+          },
+        }),
+      ),
+      api.subscription("ReviewAddedToMyPlace", ({ subscription }) => {
+        publish = () => {
+          published = true;
+          subscription.publish({
+            data: { reviewAddedToMyPlace: { __typename: "GQLReview", id: "r1", placeId: PLACE } },
+          });
+        };
+      }),
+    );
+    renderApp("/activity?tab=places");
+    const places = await screen.findByRole("list", { name: "My Places" });
+    expect(await within(places).findByText("Caution")).toBeInTheDocument();
+
+    await new Promise((resolve) => setTimeout(resolve, 100)); // subscribed
+    publish();
+
+    expect(
+      await within(await screen.findByRole("list", { name: "My Places" })).findByText("Avoid"),
+    ).toBeInTheDocument();
+  });
+
   it("refreshes the unread count in the header when a new Review comes in", async () => {
     signedIn();
     let notifications: object[] = [];

@@ -146,8 +146,8 @@ function ReviewForm({ placeId }: { placeId: string }) {
         ))}
         <p>
           You can add Photos to it from{" "}
-          <Link to="/my-reviews" className="underline">
-            My Reviews
+          <Link to="/activity?tab=reviews" className="underline">
+            your Reviews on Your activity
           </Link>
           , or{" "}
           <Link to={`/places/${placeId}`} className="underline">

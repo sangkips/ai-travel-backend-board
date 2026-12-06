@@ -57,7 +57,7 @@ export function Layout() {
             <MainLink to="/places/new" state={NEW_PLACE}>
               Add a Place
             </MainLink>
-            {me && <MainLink to="/my-reviews">My Reviews</MainLink>}
+            {me && <MainLink to="/activity">Activity</MainLink>}
             {me?.isModerator && <MainLink to="/moderation">Moderation</MainLink>}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm md:ml-0">

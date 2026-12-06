@@ -83,14 +83,14 @@ describe("notifications", () => {
 
     expect(await screen.findByRole("link", { name: "Notifications (1 unread)" })).toHaveAttribute(
       "href",
-      "/notifications",
+      "/activity?tab=notifications",
     );
   });
 
   it("asks a signed-out visitor to sign in first", async () => {
     renderApp("/notifications");
 
-    expect(await screen.findByRole("link", { name: "Sign in to see your notifications" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Sign in to see your activity" })).toHaveAttribute(
       "href",
       "/sign-in",
     );
@@ -102,7 +102,7 @@ describe("notifications", () => {
     renderApp("/notifications");
 
     await screen.findByRole("status"); // the problem checking sign-in
-    expect(screen.queryByRole("link", { name: "Sign in to see your notifications" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in to see your activity" })).not.toBeInTheDocument();
   });
 
   it("shows what arrived since you last looked when you open it again", async () => {
