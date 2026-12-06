@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@apollo/client/react";
-import { lazy, Suspense, useCallback, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
@@ -46,6 +46,13 @@ const ignore = () => {};
 /** Add a Place: drop a pin, check Possible Duplicates and suggested Parent Places, then add it. */
 export function AddPlacePage() {
   const { me, hasToken } = useAuth();
+  // The Main navigation's Add a Place link (state `newPlace`) starts a new Place, also from this page; moving
+  // between the steps (Confirm pin, Change pin, the browser's Back and Forward) keeps the one you're adding.
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const [form, setForm] = useState(location.key);
+  const newPlace = navigationType !== "POP" && (location.state as { newPlace?: boolean } | null)?.newPlace;
+  if (newPlace && form !== location.key) setForm(location.key);
   // A stored token whose `me` is loading or couldn't be checked (the header says why): not signed out.
   if (!me && hasToken) return null;
   if (!me) {
@@ -57,19 +64,31 @@ export function AddPlacePage() {
       </p>
     );
   }
-  return <AddPlaceForm />;
+  return <AddPlaceForm key={form} />;
 }
 
 function AddPlaceForm() {
   const navigate = useNavigate();
   const [createPlace, { loading }] = useMutation(CreatePlaceDocument);
-  const [step, setStep] = useState<"pin" | "name">("pin");
+  // The step is in the URL (?step=name), so the browser's Back and Forward move between the steps; what
+  // you entered stays in this page's state. Step 2 needs a pin: opened without one, it's step 1.
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const [pin, setPin] = useState<LatLng | null>(null);
+  // Step 2 is for the pin you confirmed: opened without one (a reload, Back from another page), or with a
+  // pin moved since, it's step 1, and the URL says so too.
+  const [confirmed, setConfirmed] = useState<LatLng | null>(null);
+  const wantsName = params.get("step") === "name";
+  const step = wantsName && pin !== null && pin === confirmed ? "name" : "pin";
+  useEffect(() => {
+    if (wantsName && step === "pin") setParams({}, { replace: true });
+  }, [wantsName, step, setParams]);
   // Where the map opens: fixed while you drop the pin (clicking doesn't move it); back on the pin after "Change pin".
   const [mapStart, setMapStart] = useState<LatLng>(NAIROBI);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<PlaceKind | "">("");
-  const [error, setError] = useState<string | null>(null);
+  // An error belongs to the step it happened on: moving to the other one (any way) leaves it behind.
+  const [failure, setFailure] = useState<{ step: "pin" | "name"; text: string } | null>(null);
   // The Places whose Boundary covers the pin, innermost first: offered, never chosen for the user.
   const suggestions = useQuery(SuggestedParentPlacesDocument, {
     variables: { lat: pin?.lat ?? 0, lng: pin?.lng ?? 0 },
@@ -91,7 +110,7 @@ function AddPlaceForm() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!pin || !kind) return; // step 2 has a pin; the browser asks for a Place Kind (required)
-    setError(null);
+    setFailure(null);
     try {
       const { data } = await createPlace({
         variables: { data: { name, lat: pin.lat, lng: pin.lng, kind, parentPlaceId: chosenParent } },
@@ -103,31 +122,40 @@ function AddPlaceForm() {
         },
       });
       if (data) void navigate(`/places/${data.createPlace.id}`);
-    } catch (failure) {
-      setError(errorMessage(failure));
+    } catch (refused) {
+      setFailure({ step: "name", text: errorMessage(refused) });
     }
   }
 
   function changePin() {
-    if (pin) setMapStart(pin);
-    setError(null); // why the Place was refused belongs to step 2
-    setStep("pin");
+    // Back to the entry step 2 was opened from, if it was (so Forward returns to it); otherwise to step 1.
+    if ((location.state as { fromPin?: boolean } | null)?.fromPin) void navigate(-1);
+    else setParams({}, { replace: true });
   }
 
   const pickPin = useCallback((picked: LatLng) => {
-    setError(null); // it asked for a pin: here it is
+    setFailure(null); // it asked for a pin: here it is
     setPin(picked);
   }, []);
 
   function confirmPin() {
     if (!pin) {
-      setError("Click the map to drop a pin where the Place is");
+      setFailure({ step: "pin", text: "Click the map to drop a pin where the Place is" });
       return;
     }
-    setError(null);
-    setStep("name");
+    setFailure(null);
+    setConfirmed(pin);
+    setMapStart(pin); // however you come back to step 1 (Change pin, the browser's Back), the map opens on the pin
+    setParams({ step: "name" }, { state: { fromPin: true } });
   }
 
+  // Leaving a step (any way: Change pin, Back, Forward) drops its error, so returning to it starts clean.
+  const [shownStep, setShownStep] = useState(step);
+  if (shownStep !== step) {
+    setShownStep(step);
+    setFailure(null);
+  }
+  const error = failure?.step === step ? failure.text : null;
   const errorAlert = error && (
     <p role="alert" className="rounded-md bg-avoid-50 px-3 py-2 text-avoid">
       {error}

@@ -3,11 +3,25 @@ import { useAuth } from "@/auth/AuthProvider";
 import { NewReviewNotice } from "@/live/NewReviewNotice";
 import { NotificationsLink } from "@/reviews/NotificationsPage";
 
+// Add a Place always starts a new one, even from its own page (where the link replaces the history entry).
+const NEW_PLACE = { newPlace: true };
+
 /** A main link: highlighted on its own page. */
-function MainLink({ to, children, end }: { to: string; children: React.ReactNode; end?: boolean }) {
+function MainLink({
+  to,
+  children,
+  end,
+  state,
+}: {
+  to: string;
+  children: React.ReactNode;
+  end?: boolean;
+  state?: object;
+}) {
   return (
     <NavLink
       to={to}
+      state={state}
       end={end}
       className={({ isActive }) =>
         `flex-1 rounded-md px-1 py-2 text-center text-xs whitespace-nowrap sm:text-sm md:flex-none md:px-3 md:py-1.5 ${
@@ -40,7 +54,9 @@ export function Layout() {
             <MainLink to="/" end>
               Explore
             </MainLink>
-            <MainLink to="/places/new">Add a Place</MainLink>
+            <MainLink to="/places/new" state={NEW_PLACE}>
+              Add a Place
+            </MainLink>
             {me && <MainLink to="/my-reviews">My Reviews</MainLink>}
             {me?.isModerator && <MainLink to="/moderation">Moderation</MainLink>}
           </nav>
