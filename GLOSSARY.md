@@ -39,7 +39,7 @@ _Avoid_: Status, security level
 ## Reviews
 
 **Review**:
-A user's account of having visited a Place: their Aspect Ratings, optional text, Photos, and the date they visited. A Review is the only record of a visit.
+A user's account of having visited a Place: their Aspect Ratings, optional text, Photos, and the date they visited. A Review is the only record of a visit. It is signed with its author's first name and last initial ("Amina O."), never their full name.
 _Avoid_: Visit, check-in, rating, post
 
 **Aspect**:

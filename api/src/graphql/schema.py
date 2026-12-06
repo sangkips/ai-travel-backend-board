@@ -213,7 +213,6 @@ class GQLReview:
     id: strawberry.ID
     place_id: strawberry.ID
     author_id: strawberry.ID | None
-    author_name: str | None
     role_at_time: GQLUserRole  # type: ignore[valid-type]
     safety_score: int
     tourism_type: GQLTourismType  # type: ignore[valid-type]
@@ -230,6 +229,13 @@ class GQLReview:
     downvote_count: int
     my_vote: bool | None
     created_at: datetime
+
+    @strawberry.field
+    async def author_name(self, info: Info) -> str | None:
+        """Its author's first name and last initial, or null once they've deleted their account (batched)."""
+        if self.author_id is None:
+            return None
+        return await info.context["place_loaders"].author_name.load(uuid.UUID(self.author_id))
 
     @strawberry.field
     async def place_name(self, info: Info) -> str:
@@ -439,7 +445,6 @@ def _gql_review(r) -> GQLReview:
         id=strawberry.ID(str(r.id)),
         place_id=strawberry.ID(str(r.place_id)),
         author_id=strawberry.ID(str(r.author_id)) if r.author_id else None,
-        author_name=r.author_name,
         role_at_time=r.role_at_time,
         safety_score=r.safety_score,
         tourism_type=r.tourism_type,
