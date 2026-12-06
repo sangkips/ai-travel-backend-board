@@ -17,6 +17,7 @@ const reviewOf = (id: string, placeId: string, placeName: string, more: object) 
   moderationStatus: "APPROVED",
   moderationReason: null,
   upvoteCount: 0,
+  photos: [],
   downvoteCount: 0,
   ...more,
 });

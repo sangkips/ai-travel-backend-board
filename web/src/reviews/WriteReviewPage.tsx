@@ -7,6 +7,7 @@ import { graphql } from "@/gql";
 import type { TourismType } from "@/gql/graphql";
 import { isPlaceId } from "@/places/ids";
 import { ASPECT_TEXT, TOURISM_TYPE_TEXT } from "@/places/labels";
+import { photoFailure, photoProblem, useUploadPhoto } from "./uploadPhoto";
 
 const ReviewedPlaceDocument = graphql(`
   query ReviewedPlace($placeId: ID!) {
@@ -73,14 +74,24 @@ function ReviewForm({ placeId }: { placeId: string }) {
   const [text, setText] = useState("");
   const [ratings, setRatings] = useState<OptionalRatings>(NOT_RATED);
   const [visitedOn, setVisitedOn] = useState("");
+  const [photos, setPhotos] = useState<File[]>([]);
+  const uploadPhoto = useUploadPhoto();
+  // Photos that couldn't be added once the Review was posted: it exists, so the form must not post it again.
+  const [addingPhotos, setAddingPhotos] = useState(false);
+  const [failedPhotos, setFailedPhotos] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (safety === null || !tourismType) return; // the browser asks for them (required)
+    const problem = photoProblem(photos);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setError(null);
     try {
-      await createReview({
+      const { data } = await createReview({
         variables: {
           data: {
             placeId,
@@ -102,13 +113,48 @@ function ReviewForm({ placeId }: { placeId: string }) {
           cache.gc();
         },
       });
-      void navigate(`/places/${placeId}`);
+      const reviewId = data?.createReview.id;
+      const failed: string[] = [];
+      setAddingPhotos(true); // the Review is posted: it mustn't be posted again
+      if (reviewId) {
+        for (const photo of photos) {
+          // One at a time, in order; one failing doesn't stop the others.
+          try {
+            await uploadPhoto(reviewId, photo);
+          } catch (failure) {
+            failed.push(photoFailure(photo.name, failure));
+          }
+        }
+      }
+      setAddingPhotos(false);
+      if (failed.length) setFailedPhotos(failed);
+      else void navigate(`/places/${placeId}`);
     } catch (failure) {
       setError(errorMessage(failure));
     }
   }
 
   if (place.data && !place.data.place) return <NotFound />;
+  if (failedPhotos) {
+    return (
+      <div role="alert" className="mx-auto flex max-w-xl flex-col gap-2 rounded bg-amber-50 px-3 py-2 text-amber-900">
+        {failedPhotos.map((failure) => (
+          <p key={failure}>Your Review is posted, but {failure}</p>
+        ))}
+        <p>
+          You can add Photos to it from{" "}
+          <Link to="/my-reviews" className="underline">
+            My Reviews
+          </Link>
+          , or{" "}
+          <Link to={`/places/${placeId}`} className="underline">
+            go back to the Place
+          </Link>
+          .
+        </p>
+      </div>
+    );
+  }
   const name = place.data?.place?.name;
   return (
     <form onSubmit={submit} className="mx-auto flex max-w-xl flex-col gap-3">
@@ -170,8 +216,21 @@ function ReviewForm({ placeId }: { placeId: string }) {
           className="rounded border px-2 py-1"
         />
       </label>
-      <button type="submit" disabled={loading} className="self-start rounded bg-slate-900 px-3 py-2 text-white">
-        Post Review
+      <label className="flex flex-col gap-1">
+        Photos
+        <input
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => setPhotos(Array.from(e.target.files ?? []))}
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={loading || addingPhotos}
+        className="self-start rounded bg-slate-900 px-3 py-2 text-white"
+      >
+        {addingPhotos ? "Adding Photos…" : "Post Review"}
       </button>
     </form>
   );
