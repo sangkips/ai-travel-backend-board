@@ -6,6 +6,7 @@ import { graphql } from "@/gql";
 import { ReportPhoto } from "@/moderation/Report";
 import { isPlaceId } from "./ids";
 import { ASPECT_TEXT, PLACE_KIND_TEXT, SAFETY_LABEL_TEXT } from "./labels";
+import { SafetyLabelAlert } from "@/live/SafetyLabelAlert";
 import { PlaceReviews } from "./PlaceReviews";
 import { MakeCoverPhoto, PlaceTools } from "./PlaceTools";
 
@@ -86,6 +87,7 @@ export function PlacePage() {
           </p>
         )}
         <p className="font-medium">{SAFETY_LABEL_TEXT[place.safetyLabel]}</p>
+        <SafetyLabelAlert key={place.id} placeId={place.id} />
       </header>
       {place.coverPhoto && (
         <img

@@ -60,6 +60,9 @@ graphql_app = GraphQLRouter(
     graphql_schema,
     graphql_ide="graphiql",
     context_getter=get_graphql_context,
+    # Subscriptions (WebSocket) from the same web origins as CORS: browsers send no preflight for WebSockets,
+    # and Strawberry refuses a page on another origin unless it is listed here.
+    allowed_origins=settings.cors_origins,
 )
 app.include_router(graphql_app, prefix="/graphql")
 

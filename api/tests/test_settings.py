@@ -60,3 +60,15 @@ def test_prod_refuses_to_start_with_the_placeholder_key_from_env_example():
 
     with pytest.raises(ValueError, match="SECRET_KEY must be a random value of at least 32 bytes"):
         Settings(ENVIRONMENT="prod", SECRET_KEY=placeholder, **DEPLOYED)
+
+
+def test_a_web_origin_with_a_path_is_refused_with_a_clear_message():
+    message = "CORS_ORIGINS lists web origins (scheme://host[:port], no path), comma-separated: not 'https://app.example.com/web'"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        Settings(ENVIRONMENT="dev", CORS_ORIGINS="https://ok.example.com, https://app.example.com/web", **DEPLOYED)
+
+
+def test_web_origins_are_listed_without_spaces_or_a_trailing_slash():
+    settings = Settings(ENVIRONMENT="dev", CORS_ORIGINS=" https://app.example.com/ ,http://localhost:5173", **DEPLOYED)
+
+    assert settings.cors_origins == ["https://app.example.com", "http://localhost:5173"]
