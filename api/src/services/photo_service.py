@@ -100,8 +100,14 @@ class PhotoService:
             raise ValueError("Upload the Photo before confirming it")
         if size == 0 or size > MAX_PHOTO_BYTES:
             await self._storage.delete_upload(photo.id)
-            await self._photos.set_moderation(photo, ModerationStatus.REJECTED, UNREADABLE if size == 0 else TOO_BIG)
-            return PhotoOut.from_photo(photo)
+            reason = UNREADABLE if size == 0 else TOO_BIG
+            # Not rejected if it was cancelled, discarded as abandoned, or confirmed by a concurrent call meanwhile.
+            if (
+                not await self._photos.reject_unconfirmed(photo.id, reason)
+                and await self._photos.get_by_id(photo.id) is None
+            ):
+                raise ValueError(f"Photo {photo_id} not found")
+            return PhotoOut.from_photo(await self._photos.refresh(photo))
         if not await self._photos.mark_confirmed(photo.id, datetime.utcnow() + PROCESSING_GRACE_PERIOD):
             # Discarded as abandoned while we checked the upload, or confirmed by a concurrent call.
             current = await self._photos.get_by_id(photo.id)
@@ -271,6 +277,25 @@ class PhotoService:
         """Each Review's Photos as ``viewer_id`` may see them, batched."""
         found = await self._photos.on_reviews(review_ids, viewer_id)
         return {review_id: [PhotoOut.from_photo(p) for p in photos] for review_id, photos in found.items()}
+
+    async def cancel_upload(self, photo_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """Drop a Photo whose upload failed, and anything uploaded for it; True if it was dropped.
+
+        Only while its upload is unconfirmed: a confirmed Photo keeps counting toward the Review's 10.
+        """
+        photo = await self._photos.get_by_id(photo_id)
+        if photo is None:
+            return False  # already gone (cancelled, or discarded as abandoned)
+        if photo.author_id != user_id:
+            raise ValueError("Only the Photo's author can cancel its upload")
+        if not await self._photos.delete_upload_request(photo_id):
+            return False
+        try:
+            await self._storage.delete_uploads([photo_id])
+        except Exception:  # noqa: BLE001
+            # The Photo is gone either way; the incoming bucket's lifecycle rule removes a leftover upload.
+            logger.exception("Could not delete the upload of cancelled photo %s", photo_id)
+        return True
 
     async def discard_abandoned(self, now: datetime) -> int:
         """Delete Photos whose upload was never confirmed, and anything uploaded for them; return how many."""

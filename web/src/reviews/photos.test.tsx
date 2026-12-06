@@ -48,6 +48,10 @@ function signedIn() {
       steps.push(`put ${String(params.photoId)} ${request.headers.get("content-type")} ${bytes}`);
       return new HttpResponse(null, { status: 200 });
     }),
+    api.mutation("CancelPhotoUpload", ({ variables }) => {
+      steps.push(`cancel ${variables.photoId}`);
+      return HttpResponse.json({ data: { cancelPhotoUpload: true } });
+    }),
     api.mutation("ConfirmPhotoUpload", ({ variables }) => {
       steps.push(`confirm ${variables.photoId}`);
       return HttpResponse.json({
@@ -150,6 +154,59 @@ describe("adding Photos to a Review", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Your Review is posted, but broken.jpg couldn't be added: The file couldn't be read as an image.",
     );
+  });
+
+  it("cancels a Photo whose upload to storage failed, so it stops counting toward the 10", async () => {
+    const steps = signedIn();
+    server.use(http.put("http://s3.test/incoming/ph1", () => HttpResponse.error()));
+    const { user } = renderApp(`/places/${PLACE}/review`);
+    await screen.findByRole("heading", { name: "Review Buffalo Camp" });
+    await user.click(within(screen.getByRole("radiogroup", { name: "Safety" })).getByRole("radio", { name: "4" }));
+    await user.selectOptions(screen.getByLabelText("Tourism Type"), "Nature");
+    await user.upload(screen.getByLabelText("Photos"), [jpeg("gate.jpg")]);
+
+    await user.click(screen.getByRole("button", { name: "Post Review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("gate.jpg couldn't be added");
+    await expect.poll(() => steps).toEqual(["review", "request r1 image/jpeg", "cancel ph1"]);
+  });
+
+  it("says a Photo failed without waiting for its cancel to get through", async () => {
+    signedIn();
+    server.use(
+      http.put("http://s3.test/incoming/ph1", () => HttpResponse.error()),
+      api.mutation("CancelPhotoUpload", () => new Promise<never>(() => {})), // the connection is that bad
+    );
+    const { user } = renderApp(`/places/${PLACE}/review`);
+    await screen.findByRole("heading", { name: "Review Buffalo Camp" });
+    await user.click(within(screen.getByRole("radiogroup", { name: "Safety" })).getByRole("radio", { name: "4" }));
+    await user.selectOptions(screen.getByLabelText("Tourism Type"), "Nature");
+    await user.upload(screen.getByLabelText("Photos"), [jpeg("gate.jpg")]);
+
+    await user.click(screen.getByRole("button", { name: "Post Review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("gate.jpg couldn't be added");
+  });
+
+  it("cancels a Photo whose confirm failed, so it stops counting toward the 10", async () => {
+    const steps = signedIn();
+    server.use(
+      api.mutation("ConfirmPhotoUpload", () =>
+        HttpResponse.json({ data: null, errors: [{ message: "Upload the Photo before confirming it" }] }),
+      ),
+    );
+    const { user } = renderApp(`/places/${PLACE}/review`);
+    await screen.findByRole("heading", { name: "Review Buffalo Camp" });
+    await user.click(within(screen.getByRole("radiogroup", { name: "Safety" })).getByRole("radio", { name: "4" }));
+    await user.selectOptions(screen.getByLabelText("Tourism Type"), "Nature");
+    await user.upload(screen.getByLabelText("Photos"), [jpeg("gate.jpg")]);
+
+    await user.click(screen.getByRole("button", { name: "Post Review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "gate.jpg couldn't be added: Upload the Photo before confirming it.",
+    );
+    await expect.poll(() => steps).toContain("cancel ph1");
   });
 
   it("refuses a Photo over 10 MB before posting anything", async () => {

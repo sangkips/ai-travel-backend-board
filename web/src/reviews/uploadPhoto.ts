@@ -40,6 +40,12 @@ const RequestPhotoUploadDocument = graphql(`
   }
 `);
 
+const CancelPhotoUploadDocument = graphql(`
+  mutation CancelPhotoUpload($photoId: UUID!) {
+    cancelPhotoUpload(photoId: $photoId)
+  }
+`);
+
 const ConfirmPhotoUploadDocument = graphql(`
   mutation ConfirmPhotoUpload($photoId: UUID!) {
     confirmPhotoUpload(photoId: $photoId) {
@@ -57,25 +63,40 @@ const ConfirmPhotoUploadDocument = graphql(`
 export function useUploadPhoto() {
   const [request] = useMutation(RequestPhotoUploadDocument);
   const [confirm] = useMutation(ConfirmPhotoUploadDocument);
+  const [cancel] = useMutation(CancelPhotoUploadDocument);
   return useCallback(
     async (reviewId: string, file: File) => {
       const { data } = await request({ variables: { reviewId, contentType: file.type } });
       if (!data) throw new Error("No upload URL");
       const { photoId, uploadUrl } = data.requestPhotoUpload;
       // The URL is signed for this Content-Type.
+      // A Photo that failed to go in would count toward the Review's 10 until the hourly cleanup: give it up,
+      // without making the reviewer wait for that too (if it fails, the cleanup still removes the Photo; if
+      // the Photo was confirmed after all, the API keeps it).
+      const giveUp = () => void cancel({ variables: { photoId } }).catch(() => {});
       let put: Response;
       try {
         put = await fetch(uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
       } catch {
+        giveUp();
         throw new UploadFailed("the upload didn't go through. Check your connection and try again");
       }
-      if (!put.ok) throw new UploadFailed("storage refused the upload. Try again");
-      const confirmed = await confirm({ variables: { photoId } });
+      if (!put.ok) {
+        giveUp();
+        throw new UploadFailed("storage refused the upload. Try again");
+      }
+      let confirmed;
+      try {
+        confirmed = await confirm({ variables: { photoId } });
+      } catch (failure) {
+        giveUp();
+        throw failure;
+      }
       const photo = confirmed.data?.confirmPhotoUpload;
       // An empty or oversized file is Rejected at once, while the reviewer is still here to be told.
       if (photo?.moderationStatus === "REJECTED") throw new UploadFailed(photo.moderationReason ?? "it was refused");
       return photo;
     },
-    [request, confirm],
+    [request, confirm, cancel],
   );
 }

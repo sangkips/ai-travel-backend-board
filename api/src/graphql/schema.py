@@ -841,6 +841,15 @@ class Mutation:
         return GQLPhotoUpload(photo_id=strawberry.ID(str(upload.photo_id)), upload_url=upload.upload_url)
 
     @strawberry.mutation
+    async def cancel_photo_upload(self, info: Info, photo_id: uuid.UUID) -> bool:
+        """Give up on a Photo whose upload failed, so it stops counting toward the Review's 10."""
+        user = _require_user(info)
+        try:
+            return await _photo_service(info).cancel_upload(photo_id, user["user_id"])
+        except ValueError as exc:
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
+
+    @strawberry.mutation
     async def confirm_photo_upload(self, info: Info, photo_id: uuid.UUID) -> GQLPhoto:
         """Tell the server the Photo's bytes are uploaded, so it can be screened and published."""
         user = _require_user(info)
