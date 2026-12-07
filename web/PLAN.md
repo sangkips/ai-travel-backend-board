@@ -86,7 +86,7 @@ W3b (agreed 2026-12-05): Photos are picked on the Review form (uploaded right af
 ### W4 Moderation
 
 - Report a Review or Photo (`reportReview`, `reportPhoto`) with a reason.
-- Moderators only: the Moderator Queue (`moderatorQueue`) with Report reasons and the private Photo link; approve, or reject with a reason (`moderateReview`, `moderatePhoto`).
+- Moderators only: the Moderator Queue (`moderatorQueue`) with Report reasons, the private Photo link and each item's Check Verdicts (`checkVerdicts`: what the Automated Check said at each stage, and why); approve, or reject with a reason (`moderateReview`, `moderatePhoto`).
 - Draw a large Place's Boundary on the map (`setBoundary`). API side: the API can set a Boundary but not return one yet, so W4 adds a `boundary` field (its points) to `Place`, letting the editor show and adjust the current outline.
 - Choose a Place's Cover Photo (`setCoverPhoto`); move a Place into a Parent Place (`setParentPlace`).
 - Live Safety Label alerts on an open Place page (`placeSecurityAlert`), and a live "new Review" notice for Discoverers (`reviewAddedToMyPlace`); both for signed-in visitors.
@@ -120,3 +120,9 @@ Seams: the existing component and browser tests stay as regression guards for pu
 ## Not in this plan
 
 Hosting and a production deploy of the web app, server-side rendering, offline support, internationalisation, and the Android app (its own plan, reusing `api/schema.graphql`).
+
+## AI moderation (docs/adr/0006)
+
+Four PRs (agreed 2026-12-07): 1) Check Verdicts kept and shown in the Moderator Queue, each as "<stage>: <Moderation Status>: <reason>" (stages: When posted, Second opinion, After Reports); 2) a second opinion before anything reaches a Moderator; 3) a look after Reports, which may restore an item once; 4) Moderators overturn a Rejection by the Automated Check within 30 days, from a list of them in the Queue. Seams: API tests (worker tasks with the scripted checker, the GraphQL Queue), the Gemini adapter with canned replies, and component tests for the Queue.
+
+PR 1 built: each Queue item lists its Check Verdicts, oldest first, including the check giving up after 24 hours.

@@ -15,6 +15,7 @@ from src.repositories.place_repository import PlaceRepository
 from src.repositories.report_repository import ReportRepository
 from src.repositories.review_repository import ReviewRepository
 from src.repositories.user_repository import UserRepository
+from src.schemas.check_verdicts import CheckVerdictOut
 from src.schemas.photos import PhotoOut
 from src.schemas.reviews import ReviewOut
 from src.services.moderation_service import ModerationService
@@ -29,11 +30,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class QueuedPhoto:
-    """A Photo waiting for a Moderator: Report reasons, and a short-lived private link to look at it."""
+    """A Photo waiting for a Moderator: Report reasons, a short-lived private link to it, and the check's verdicts."""
 
     photo: PhotoOut
     report_reasons: list[ReportReason]
     view_url: str
+    check_verdicts: list[CheckVerdictOut]
 
 
 @dataclass(frozen=True)
@@ -46,10 +48,11 @@ class ModeratorQueue:
 
 @dataclass(frozen=True)
 class QueuedReview:
-    """A Review waiting for a Moderator, with the reasons users gave when Reporting it."""
+    """A Review waiting for a Moderator, with the reasons users gave when Reporting it and the check's verdicts."""
 
     review: ReviewOut
     report_reasons: list[ReportReason]
+    check_verdicts: list[CheckVerdictOut]
 
 
 class ModeratorService:
@@ -80,15 +83,25 @@ class ModeratorService:
         await self._require_moderator(moderator_id)
         reviews = await self._reviews.needing_review(limit, offset)
         review_reasons = await self._reports.reasons_for_reviews([r.id for r in reviews])
+        review_verdicts = await self._reviews.check_verdicts_of([r.id for r in reviews])
         photos = await self._photos.needing_review(limit, offset)
         photo_reasons = await self._reports.reasons_for_photos([p.id for p in photos])
+        photo_verdicts = await self._photos.check_verdicts_of([p.id for p in photos])
         return ModeratorQueue(
-            reviews=[QueuedReview(ReviewOut.from_review(r), review_reasons.get(r.id, [])) for r in reviews],
+            reviews=[
+                QueuedReview(
+                    ReviewOut.from_review(r),
+                    review_reasons.get(r.id, []),
+                    [CheckVerdictOut.from_verdict(v) for v in review_verdicts[r.id]],
+                )
+                for r in reviews
+            ],
             photos=[
                 QueuedPhoto(
                     PhotoOut.from_photo(p),
                     photo_reasons.get(p.id, []),
                     self._storage.moderator_view_url(p.id, p.files_at),
+                    [CheckVerdictOut.from_verdict(v) for v in photo_verdicts[p.id]],
                 )
                 for p in photos
             ],

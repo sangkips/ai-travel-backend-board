@@ -14,7 +14,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from src.models.enums import ModerationStatus, NotificationKind, PhotoFiles
+from src.models.enums import CheckStage, ModerationStatus, NotificationKind, PhotoFiles
 from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
@@ -158,6 +158,8 @@ class PhotoService:
         if photo is None or photo.moderation_status is not ModerationStatus.PENDING:
             await self._photos.rollback()  # decided while we checked (e.g. its Review was Rejected)
             return False
+        if verdict.outcome is not ModerationStatus.APPROVED:  # kept for Moderators, committed with the decision
+            await self._photos.add_check_verdict(photo, CheckStage.FIRST_CHECK, verdict)
         if verdict.outcome is ModerationStatus.APPROVED and cleaned is not None:
             await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type, hidden=True)
             photo.published_at = now
@@ -200,7 +202,9 @@ class PhotoService:
     async def _record_failure(self, photo: Photo, now: datetime) -> None:
         retry_at = next_attempt_at(photo.created_at, photo.check_attempts + 1, now)
         if retry_at is None:
-            await self._photos.set_moderation(photo, ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
+            gave_up = Verdict(ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
+            await self._photos.add_check_verdict(photo, CheckStage.FIRST_CHECK, gave_up)
+            await self._photos.set_moderation(photo, gave_up.outcome, gave_up.reason)
         else:
             await self._photos.schedule_retry(photo, photo.check_attempts + 1, retry_at)
 

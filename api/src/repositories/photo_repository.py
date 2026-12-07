@@ -6,10 +6,12 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.enums import ModerationStatus, PhotoFiles
+from src.models.check_verdicts import CheckVerdict
+from src.models.enums import CheckStage, ModerationStatus, PhotoFiles
 from src.models.photos import Photo
 from src.models.places import Place
 from src.models.reviews import Review
+from src.moderation.checker import Verdict
 
 
 class PhotoRepository:
@@ -152,6 +154,25 @@ class PhotoRepository:
         """A Photo, locked until the transaction ends (so concurrent decisions take turns)."""
         stmt = select(Photo).where(Photo.id == photo_id).with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def add_check_verdict(self, photo: Photo, stage: CheckStage, verdict: Verdict) -> None:
+        """Keep a Check Verdict on a Photo for Moderators, in the caller's transaction."""
+        self.db.add(CheckVerdict(photo_id=photo.id, stage=stage, outcome=verdict.outcome, reason=verdict.reason))
+        await self.db.flush()
+
+    async def check_verdicts_of(self, photo_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[CheckVerdict]]:
+        """Each Photo's Check Verdicts, oldest first, in one query (none for no ids)."""
+        if not photo_ids:
+            return {}
+        rows = await self.db.execute(
+            select(CheckVerdict)
+            .where(CheckVerdict.photo_id.in_(photo_ids))
+            .order_by(CheckVerdict.created_at, CheckVerdict.id)
+        )
+        found: dict[uuid.UUID, list[CheckVerdict]] = {photo_id: [] for photo_id in photo_ids}
+        for verdict in rows.scalars():
+            found[verdict.photo_id].append(verdict)  # type: ignore[index]  # set: it was selected by photo_id
+        return found
 
     async def needing_review(self, limit: int, offset: int) -> list[Photo]:
         """Photos held for a Moderator, oldest first."""

@@ -6,8 +6,10 @@ from datetime import datetime, timedelta
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.enums import ModerationStatus
+from src.models.check_verdicts import CheckVerdict
+from src.models.enums import CheckStage, ModerationStatus
 from src.models.reviews import Review
+from src.moderation.checker import Verdict
 
 
 class ReviewRepository:
@@ -59,6 +61,25 @@ class ReviewRepository:
             .offset(offset)
         )
         return list(result.scalars().all())
+
+    async def add_check_verdict(self, review: Review, stage: CheckStage, verdict: Verdict) -> None:
+        """Keep a Check Verdict on a Review for Moderators, in the caller's transaction."""
+        self.db.add(CheckVerdict(review_id=review.id, stage=stage, outcome=verdict.outcome, reason=verdict.reason))
+        await self.db.flush()
+
+    async def check_verdicts_of(self, review_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[CheckVerdict]]:
+        """Each Review's Check Verdicts, oldest first, in one query (none for no ids)."""
+        if not review_ids:
+            return {}
+        rows = await self.db.execute(
+            select(CheckVerdict)
+            .where(CheckVerdict.review_id.in_(review_ids))
+            .order_by(CheckVerdict.created_at, CheckVerdict.id)
+        )
+        found: dict[uuid.UUID, list[CheckVerdict]] = {review_id: [] for review_id in review_ids}
+        for verdict in rows.scalars():
+            found[verdict.review_id].append(verdict)  # type: ignore[index]  # set: it was selected by review_id
+        return found
 
     async def needing_review(self, limit: int, offset: int) -> list[Review]:
         """Reviews held for a Moderator, oldest first."""

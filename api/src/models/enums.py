@@ -100,3 +100,11 @@ class PhotoFiles(enum.StrEnum):
     NONE = "NONE"  # not made yet, or deleted
     HIDDEN = "HIDDEN"  # private, under hidden/ in the incoming bucket
     PUBLIC = "PUBLIC"  # in the public bucket
+
+
+class CheckStage(enum.StrEnum):
+    """When the Automated Check gave a Check Verdict (docs/adr/0006)."""
+
+    FIRST_CHECK = "FIRST_CHECK"  # as the content was submitted
+    SECOND_OPINION = "SECOND_OPINION"  # a closer look after the first check couldn't decide
+    AFTER_REPORTS = "AFTER_REPORTS"  # a look after Reports hid it

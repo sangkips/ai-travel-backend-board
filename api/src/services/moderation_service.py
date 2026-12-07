@@ -11,10 +11,10 @@ import uuid
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from src.models.enums import ModerationStatus, NotificationKind
+from src.models.enums import CheckStage, ModerationStatus, NotificationKind
 from src.models.notifications import Notification
 from src.models.reviews import Review
-from src.moderation.checker import CheckUnavailableError, ContentChecker
+from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
 from src.repositories.events_repository import EventsRepository
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.place_repository import PlaceRepository
@@ -88,6 +88,13 @@ class ModerationService:
             return
         assert self._checker is not None, "checking text needs a ContentChecker"
         verdict = await self._checker.check(review.text)
+        # A check that outlived its lease may have been overtaken by another, or a Moderator: decide only once.
+        current = await self._reviews.get_for_update(review.id)
+        if current is None or current.moderation_status is not ModerationStatus.PENDING:
+            await self._reviews.rollback()
+            return
+        if verdict.outcome is not ModerationStatus.APPROVED:  # kept for Moderators, committed with the decision
+            await self._reviews.add_check_verdict(review, CheckStage.FIRST_CHECK, verdict)
         if verdict.outcome is ModerationStatus.APPROVED:
             await self.approve(review)
         elif verdict.outcome is ModerationStatus.REJECTED:
@@ -99,7 +106,9 @@ class ModerationService:
         """Schedule the next attempt, or hand the review to a Moderator after ``GIVE_UP_AFTER``."""
         retry_at = next_attempt_at(review.created_at, review.check_attempts + 1, now)
         if retry_at is None:
-            await self._reviews.set_moderation(review, ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
+            gave_up = Verdict(ModerationStatus.NEEDS_REVIEW, GAVE_UP_REASON)
+            await self._reviews.add_check_verdict(review, CheckStage.FIRST_CHECK, gave_up)
+            await self._reviews.set_moderation(review, gave_up.outcome, gave_up.reason)
             return
         await self._reviews.schedule_retry(review, review.check_attempts + 1, retry_at)
 
