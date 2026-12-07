@@ -71,6 +71,8 @@ type GQLChildSafetySummary {
 type GQLModeratorQueue {
   reviews: [GQLQueuedReview!]!
   photos: [GQLQueuedPhoto!]!
+  rejectedReviews: [GQLQueuedReview!]!
+  rejectedPhotos: [GQLQueuedPhoto!]!
 }
 
 type GQLNotification {
@@ -224,6 +226,8 @@ type Mutation {
   reportReview(reviewId: UUID!, reason: ReportReason!): Boolean!
   reportPhoto(photoId: UUID!, reason: ReportReason!): Boolean!
   moderateReview(reviewId: UUID!, decision: ModeratorDecision!, reason: String = null): GQLReview!
+  overturnReviewRejection(reviewId: UUID!): GQLReview!
+  overturnPhotoRejection(photoId: UUID!): GQLPhoto!
   moderatePhoto(photoId: UUID!, decision: ModeratorDecision!, reason: String = null): GQLPhoto!
   markNotificationRead(notificationId: UUID!): Boolean!
 }

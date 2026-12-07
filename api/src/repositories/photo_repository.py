@@ -53,11 +53,21 @@ class PhotoRepository:
         return photo
 
     async def set_moderation(
-        self, photo: Photo, status: ModerationStatus, reason: str | None, commit: bool = True
+        self,
+        photo: Photo,
+        status: ModerationStatus,
+        reason: str | None,
+        commit: bool = True,
+        by_check_at: datetime | None = None,
     ) -> None:
-        """Record a Photo's Moderation Status and the reason shown to its author."""
+        """Record a Photo's Moderation Status and the reason shown to its author.
+
+        ``by_check_at``: when the Automated Check Rejected it (a Moderator may overturn that, and its files
+        are kept meanwhile); any other decision clears it.
+        """
         photo.moderation_status = status
         photo.moderation_reason = reason
+        photo.rejected_by_check_at = by_check_at if status is ModerationStatus.REJECTED else None
         photo.next_check_at = None
         photo.checking_until = None
         photo.files_due = True  # where its files belong may have changed
@@ -120,6 +130,39 @@ class PhotoRepository:
             .values(files_due=True)
         )
 
+    async def approve_kept_with_review(self, review_id: uuid.UUID, rejected_with_review: str) -> None:
+        """Approve (in the current transaction) the Photos Rejected with their Review whose files were kept."""
+        await self.db.execute(
+            update(Photo)
+            .where(
+                Photo.review_id == review_id,
+                Photo.moderation_status == ModerationStatus.REJECTED,
+                Photo.moderation_reason == rejected_with_review,
+                Photo.rejected_by_check_at.is_not(None),
+                Photo.files_at != PhotoFiles.NONE,  # kept (a move to hidden/ may still be due)
+            )
+            .values(
+                moderation_status=ModerationStatus.APPROVED,
+                moderation_reason=None,
+                rejected_by_check_at=None,
+                files_due=True,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    async def mark_expired_rejections_due(self, rejected_before: datetime) -> None:
+        """Mark due, and commit, the files kept for Photos the check Rejected before ``rejected_before``."""
+        await self.db.execute(
+            update(Photo)
+            .where(
+                Photo.moderation_status == ModerationStatus.REJECTED,
+                Photo.rejected_by_check_at < rejected_before,
+                Photo.files_at != PhotoFiles.NONE,
+            )
+            .values(files_due=True)
+        )
+        await self.db.commit()
+
     async def files_due(
         self, limit: int, review_id: uuid.UUID | None = None, photo_id: uuid.UUID | None = None
     ) -> list[uuid.UUID]:
@@ -180,6 +223,28 @@ class PhotoRepository:
             select(Photo)
             .where(Photo.moderation_status == ModerationStatus.NEEDS_REVIEW)
             .order_by(Photo.created_at, Photo.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def rejected_by_check_since(
+        self, since: datetime, limit: int, offset: int, except_reason: str
+    ) -> list[Photo]:
+        """Photos the Automated Check Rejected since ``since`` (except those with ``except_reason``), oldest first.
+
+        Only those whose Review isn't Rejected: they can't be shown until it is overturned.
+        """
+        stmt = (
+            select(Photo)
+            .join(Review, Review.id == Photo.review_id)
+            .where(
+                Review.moderation_status != ModerationStatus.REJECTED,
+                Photo.moderation_status == ModerationStatus.REJECTED,
+                Photo.rejected_by_check_at >= since,
+                Photo.moderation_reason.is_distinct_from(except_reason),
+            )
+            .order_by(Photo.rejected_by_check_at, Photo.id)
             .limit(limit)
             .offset(offset)
         )

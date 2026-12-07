@@ -54,7 +54,7 @@ See [ADR 0004](adr/0004-photos-on-r2-published-only-when-clean.md) and the setti
   ```
 
   Use the same origins as `CORS_ORIGINS`. The public bucket needs none: Photos load as plain images. The Android app doesn't need it either (CORS is a browser rule). Locally, the S3 stand-in already answers any origin.
-- Give the incoming bucket a lifecycle rule that expires objects **under the `incoming/` prefix only** (for example after 30 days) so originals whose deletion failed don't pile up. Don't apply it to the whole bucket: Photos hidden by Reports wait under `hidden/` in the same bucket until a Moderator decides, however long that takes.
+- Give the incoming bucket a lifecycle rule that expires objects **under the `incoming/` prefix only** (for example after 30 days) so originals whose deletion failed don't pile up. Don't apply it to the whole bucket: Photos hidden by Reports wait under `hidden/` in the same bucket until a Moderator decides, however long that takes, and Photos the Automated Check Rejected are kept there for 30 days (the scheduler's daily `delete_expired_rejected_photos` removes them).
 - Mind Cloudflare's cache on the public bucket's domain. Hiding a Photo moves its files out of the bucket, but a copy cached at Cloudflare's edge is still served until it expires. Keep the edge cache for `photos/*` and `thumbnails/*` short (a cache rule with an edge TTL of an hour or less), or don't cache them.
 
 ## Web origins (CORS)

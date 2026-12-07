@@ -92,6 +92,17 @@ class ReviewRepository:
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
+    async def rejected_by_check_since(self, since: datetime, limit: int, offset: int) -> list[Review]:
+        """Reviews the Automated Check Rejected since ``since``, oldest first."""
+        stmt = (
+            select(Review)
+            .where(Review.moderation_status == ModerationStatus.REJECTED, Review.rejected_by_check_at >= since)
+            .order_by(Review.rejected_by_check_at, Review.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def get_by_author(
         self,
         author_id: uuid.UUID,
@@ -130,14 +141,21 @@ class ReviewRepository:
         return await self.get_by_id(review_id)
 
     async def set_moderation(
-        self, review: Review, status: ModerationStatus, reason: str | None, commit: bool = True
+        self,
+        review: Review,
+        status: ModerationStatus,
+        reason: str | None,
+        commit: bool = True,
+        by_check_at: datetime | None = None,
     ) -> None:
         """Record a review's Moderation Status and the reason shown to its author.
 
-        Pass ``commit=False`` to make it part of a larger transaction.
+        ``by_check_at``: when the Automated Check Rejected it (a Moderator may overturn that); any other
+        decision clears it. Pass ``commit=False`` to make it part of a larger transaction.
         """
         review.moderation_status = status
         review.moderation_reason = reason
+        review.rejected_by_check_at = by_check_at if status is ModerationStatus.REJECTED else None
         review.next_check_at = None
         review.checking_until = None
         if commit:

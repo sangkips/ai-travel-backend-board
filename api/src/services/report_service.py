@@ -112,7 +112,7 @@ class ReportService:
             await self._moderation.approve(current)
         elif verdict.outcome is ModerationStatus.REJECTED:
             await self._reports.resolve_for_review(current.id, datetime.utcnow())
-            await self._moderation.reject(current, verdict.reason)
+            await self._moderation.reject(current, verdict.reason, by_check_at=datetime.utcnow())
         else:
             await self._reviews.set_moderation(current, ModerationStatus.NEEDS_REVIEW, LEFT_FOR_A_MODERATOR)
 
@@ -175,7 +175,9 @@ class ReportService:
             await self._photos.set_moderation(current, ModerationStatus.APPROVED, None, commit=False)
         elif verdict.outcome is ModerationStatus.REJECTED:
             await self._reports.resolve_for_photo(current.id, datetime.utcnow())
-            await self._photos.set_moderation(current, ModerationStatus.REJECTED, verdict.reason, commit=False)
+            await self._photos.set_moderation(
+                current, ModerationStatus.REJECTED, verdict.reason, commit=False, by_check_at=datetime.utcnow()
+            )
             if current.author_id is not None:
                 assert self._notifications is not None, "rejecting a Photo needs a NotificationRepository"
                 await self._notifications.create(

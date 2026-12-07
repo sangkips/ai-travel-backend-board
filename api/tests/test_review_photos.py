@@ -108,15 +108,21 @@ async def test_a_photo_goes_public_only_once_its_review_is_approved(
     assert await fetch_status(photo["url"]) == 200
 
 
-async def test_the_automated_check_rejecting_a_review_rejects_its_photos_and_deletes_their_files(
+async def test_the_automated_check_rejecting_a_review_keeps_its_photos_files_privately_for_30_days(
     client: httpx.AsyncClient, checker: ScriptedChecker, storage
 ):
     # Regression guard (mutation-verified): the worker's Review check wires in the Review's Photos.
+    # Kept in case a Moderator overturns the Rejection (docs/adr/0006), then deleted.
+    from src.worker import delete_expired_rejected_photos
+
     review_id, photo = await pending_review_with_photo(client, checker)
 
     checker.reject("Spam")
     await check_review(review_id, (datetime.utcnow() + timedelta(hours=1)).isoformat())
 
+    assert stored_keys(storage, photo["id"])
+    assert all("/hidden/" in key for key in stored_keys(storage, photo["id"]))
+    await delete_expired_rejected_photos((datetime.utcnow() + timedelta(days=31)).isoformat())
     assert stored_keys(storage, photo["id"]) == []
 
 

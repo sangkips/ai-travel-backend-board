@@ -51,7 +51,7 @@ from src.schemas.reviews import ReviewOut
 from src.schemas.reviews import VoteInput as VoteSchema
 from src.services.auth_service import AuthService
 from src.services.moderation_service import ModerationService
-from src.services.moderator_service import ModeratorService
+from src.services.moderator_service import ModeratorService, QueuedPhoto, QueuedReview
 from src.services.notification_service import NotificationService
 from src.services.photo_service import PhotoService
 from src.services.place_service import PlaceService
@@ -314,6 +314,23 @@ class GQLModeratorQueue:
 
     reviews: list[GQLQueuedReview]
     photos: list[GQLQueuedPhoto]
+    rejected_reviews: list[GQLQueuedReview]  # by the Automated Check in the last 30 days: may be overturned
+    rejected_photos: list[GQLQueuedPhoto]
+
+
+def _gql_queued_review(q: QueuedReview) -> GQLQueuedReview:
+    return GQLQueuedReview(
+        review=_gql_review(q.review), report_reasons=q.report_reasons, check_verdicts=_gql_verdicts(q.check_verdicts)
+    )
+
+
+def _gql_queued_photo(q: QueuedPhoto) -> GQLQueuedPhoto:
+    return GQLQueuedPhoto(
+        photo=_gql_photo(q.photo),
+        report_reasons=q.report_reasons,
+        view_url=q.view_url,
+        check_verdicts=_gql_verdicts(q.check_verdicts),
+    )
 
 
 @strawberry.type
@@ -705,23 +722,10 @@ class Query:
         except PermissionError as exc:
             raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLModeratorQueue(
-            reviews=[
-                GQLQueuedReview(
-                    review=_gql_review(q.review),
-                    report_reasons=q.report_reasons,
-                    check_verdicts=_gql_verdicts(q.check_verdicts),
-                )
-                for q in queued.reviews
-            ],
-            photos=[
-                GQLQueuedPhoto(
-                    photo=_gql_photo(q.photo),
-                    report_reasons=q.report_reasons,
-                    view_url=q.view_url,
-                    check_verdicts=_gql_verdicts(q.check_verdicts),
-                )
-                for q in queued.photos
-            ],
+            reviews=[_gql_queued_review(q) for q in queued.reviews],
+            photos=[_gql_queued_photo(q) for q in queued.photos],
+            rejected_reviews=[_gql_queued_review(q) for q in queued.rejected_reviews],
+            rejected_photos=[_gql_queued_photo(q) for q in queued.rejected_photos],
         )
 
     @strawberry.field
@@ -964,6 +968,26 @@ class Mutation:
         except (PermissionError, ValueError) as exc:
             raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return _gql_review(decided)
+
+    @strawberry.mutation
+    async def overturn_review_rejection(self, info: Info, review_id: uuid.UUID) -> GQLReview:
+        """Publish a Review the Automated Check Rejected in the last 30 days (Moderators only)."""
+        user = _require_user(info)
+        try:
+            overturned = await _moderator_service(info).overturn_review_rejection(user["user_id"], review_id)
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
+        return _gql_review(overturned)
+
+    @strawberry.mutation
+    async def overturn_photo_rejection(self, info: Info, photo_id: uuid.UUID) -> GQLPhoto:
+        """Publish a Photo the Automated Check Rejected in the last 30 days (Moderators only)."""
+        user = _require_user(info)
+        try:
+            overturned = await _moderator_service(info).overturn_photo_rejection(user["user_id"], photo_id)
+        except (PermissionError, ValueError) as exc:
+            raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
+        return _gql_photo(overturned)
 
     @strawberry.mutation
     async def moderate_photo(

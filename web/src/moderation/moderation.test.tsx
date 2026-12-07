@@ -25,7 +25,9 @@ function signedInAs(user: object, queue = { reviews: [] as object[], photos: [] 
   localStorage.setItem("safetrail.token", "token-1");
   server.use(
     api.query("Me", () => HttpResponse.json({ data: { me: user } })),
-    api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+    api.query("ModeratorQueue", () =>
+      HttpResponse.json({ data: { moderatorQueue: { rejectedReviews: [], rejectedPhotos: [], ...queue } } }),
+    ),
   );
 }
 
@@ -131,7 +133,9 @@ describe("the Moderator Queue", () => {
     signedInAs(moderator);
     const decisions: unknown[] = [];
     server.use(
-      api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+      api.query("ModeratorQueue", () =>
+        HttpResponse.json({ data: { moderatorQueue: { rejectedReviews: [], rejectedPhotos: [], ...queue } } }),
+      ),
       api.mutation("ModerateReview", ({ variables }) => {
         decisions.push(variables);
         queue = { reviews: [], photos: [] };
@@ -160,7 +164,9 @@ describe("the Moderator Queue", () => {
     signedInAs(moderator);
     const decisions: unknown[] = [];
     server.use(
-      api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+      api.query("ModeratorQueue", () =>
+        HttpResponse.json({ data: { moderatorQueue: { rejectedReviews: [], rejectedPhotos: [], ...queue } } }),
+      ),
       api.mutation("ModerateReview", ({ variables }) => {
         decisions.push(variables);
         queue = { reviews: [], photos: [] };
@@ -233,7 +239,9 @@ describe("the Moderator Queue", () => {
     signedInAs(moderator);
     const decisions: unknown[] = [];
     server.use(
-      api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+      api.query("ModeratorQueue", () =>
+        HttpResponse.json({ data: { moderatorQueue: { rejectedReviews: [], rejectedPhotos: [], ...queue } } }),
+      ),
       api.mutation("ModeratePhoto", ({ variables }) => {
         decisions.push(variables);
         queue = { reviews: [], photos: [] };
@@ -278,7 +286,9 @@ describe("the Moderator Queue", () => {
     };
     signedInAs(moderator);
     server.use(
-      api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+      api.query("ModeratorQueue", () =>
+        HttpResponse.json({ data: { moderatorQueue: { rejectedReviews: [], rejectedPhotos: [], ...queue } } }),
+      ),
       api.mutation("ModerateReview", ({ variables }) => {
         queue = { ...queue, reviews: queue.reviews.filter((q) => q.review.id !== variables.reviewId) };
         return HttpResponse.json({ data: { moderateReview: { ...reportedReview, moderationStatus: "APPROVED" } } });
@@ -314,5 +324,98 @@ describe("the Moderator Queue", () => {
 
     expect(await screen.findByText("Nothing Needs Review.")).toBeInTheDocument();
     expect(decided).toBe(1);
+  });
+});
+
+describe("Rejections by the Automated Check", () => {
+  const rejectedReview = { ...reportedReview, moderationStatus: "REJECTED", moderationReason: "Advertising" };
+
+  it("lets a Moderator see why the check Rejected a Review and overturn it, publishing it", async () => {
+    let queue = {
+      reviews: [] as object[],
+      photos: [] as object[],
+      rejectedReviews: [
+        {
+          review: rejectedReview,
+          reportReasons: [],
+          checkVerdicts: [
+            { stage: "FIRST_CHECK", outcome: "REJECTED", reason: "Advertising", checkedAt: "2026-12-07T09:00:00" },
+          ],
+        },
+      ] as object[],
+    };
+    signedInAs(moderator);
+    const overturned: unknown[] = [];
+    server.use(
+      api.query("ModeratorQueue", () =>
+        HttpResponse.json({ data: { moderatorQueue: { rejectedPhotos: [], ...queue } } }),
+      ),
+      api.mutation("OverturnReviewRejection", ({ variables }) => {
+        overturned.push(variables);
+        queue = { ...queue, rejectedReviews: [] };
+        return HttpResponse.json({
+          data: {
+            overturnReviewRejection: { ...rejectedReview, moderationStatus: "APPROVED", moderationReason: null },
+          },
+        });
+      }),
+    );
+    const { user } = renderApp("/moderation");
+
+    const list = await screen.findByRole("list", { name: "Reviews Rejected by the Automated Check" });
+    const [item] = within(list).getAllByRole("listitem");
+    expect(item).toHaveTextContent("Call me on 0712 345 678 for a tour");
+    expect(within(item!).getByRole("list", { name: "What the Automated Check said" })).toHaveTextContent(
+      "When posted: Rejected: Advertising",
+    );
+
+    await user.click(within(item!).getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(within(list).queryAllByRole("listitem")).toHaveLength(0));
+    expect(overturned).toEqual([{ reviewId: "r1" }]);
+  });
+
+  it("lets a Moderator see a Photo the check Rejected, from its kept copy, and overturn it", async () => {
+    // Regression guard (mutation-verified): built with the Reviews' list.
+    let queue = {
+      reviews: [] as object[],
+      photos: [] as object[],
+      rejectedReviews: [] as object[],
+      rejectedPhotos: [
+        {
+          photo: { id: "p1" },
+          viewUrl: "http://s3.test/hidden/photos/p1",
+          checkVerdicts: [
+            { stage: "FIRST_CHECK", outcome: "REJECTED", reason: "Nudity", checkedAt: "2026-12-07T09:00:00" },
+          ],
+        },
+      ] as object[],
+    };
+    signedInAs(moderator);
+    const overturned: unknown[] = [];
+    server.use(
+      api.query("ModeratorQueue", () => HttpResponse.json({ data: { moderatorQueue: queue } })),
+      api.mutation("OverturnPhotoRejection", ({ variables }) => {
+        overturned.push(variables);
+        queue = { ...queue, rejectedPhotos: [] };
+        return HttpResponse.json({
+          data: { overturnPhotoRejection: { id: "p1", moderationStatus: "APPROVED", moderationReason: null } },
+        });
+      }),
+    );
+    const { user } = renderApp("/moderation");
+
+    const list = await screen.findByRole("list", { name: "Photos Rejected by the Automated Check" });
+    const [item] = within(list).getAllByRole("listitem");
+    expect(within(item!).getByRole("img", { name: "Photo the Automated Check Rejected" })).toHaveAttribute(
+      "src",
+      "http://s3.test/hidden/photos/p1",
+    );
+    expect(item).toHaveTextContent("When posted: Rejected: Nudity");
+
+    await user.click(within(item!).getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("Nothing Rejected in the last 30 days.")).toBeInTheDocument();
+    expect(overturned).toEqual([{ photoId: "p1" }]);
   });
 });

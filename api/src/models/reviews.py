@@ -112,6 +112,8 @@ class Review(Base):
     first_approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # When the Automated Check restored it after Reports; it may do so once (docs/adr/0006).
     restored_by_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the Automated Check Rejected it: a Moderator may overturn that for 30 days (docs/adr/0006).
+    rejected_by_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
     # Net reputation signals
     upvote_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
