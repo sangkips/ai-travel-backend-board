@@ -144,6 +144,15 @@ async def sync_photo_files() -> int:
         return await PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()).sync_files()
 
 
+@broker.task(task_name="delete_expired_rejected_photos", schedule=[{"cron": "43 4 * * *"}])
+async def delete_expired_rejected_photos(now: str | None = None) -> int:
+    """Daily: delete the files kept for Photos the Automated Check Rejected over 30 days ago (docs/adr/0006)."""
+    async with AsyncSessionLocal() as db:
+        return await PhotoService(
+            PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()
+        ).delete_expired_rejections(_now(now))
+
+
 @broker.task(task_name="sweep_pending_reviews", schedule=[{"cron": "* * * * *"}])
 async def sweep_pending_reviews(now: str | None = None) -> list[str]:
     """Re-queue Pending Reviews whose check is overdue (lost job or scheduled retry)."""

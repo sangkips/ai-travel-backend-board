@@ -95,7 +95,7 @@ A user's flag, with a reason (spam, abusive, explicit, personal info, other), th
 _Avoid_: Flag, complaint
 
 **Moderator Queue**:
-Everything that Needs Review, oldest first: content hidden by Reports, and content the Automated Check couldn't decide or gave up on. Only Moderators see it.
+Everything that Needs Review, oldest first: content hidden by Reports, and content the Automated Check couldn't decide or gave up on. Beside it, what the Automated Check Rejected in the last 30 days, which a Moderator may overturn (Approve publishes it; Photos Rejected only with their Review come back with it). Only Moderators see it.
 _Avoid_: Inbox, review queue
 
 **Moderator**:

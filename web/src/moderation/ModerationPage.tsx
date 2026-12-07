@@ -40,6 +40,53 @@ const ModeratorQueueDocument = graphql(`
           checkedAt
         }
       }
+      rejectedReviews {
+        review {
+          id
+          placeName
+          authorName
+          safetyScore
+          text
+        }
+        checkVerdicts {
+          stage
+          outcome
+          reason
+          checkedAt
+        }
+      }
+      rejectedPhotos {
+        photo {
+          id
+        }
+        viewUrl
+        checkVerdicts {
+          stage
+          outcome
+          reason
+          checkedAt
+        }
+      }
+    }
+  }
+`);
+
+const OverturnReviewRejectionDocument = graphql(`
+  mutation OverturnReviewRejection($reviewId: UUID!) {
+    overturnReviewRejection(reviewId: $reviewId) {
+      id
+      moderationStatus
+      moderationReason
+    }
+  }
+`);
+
+const OverturnPhotoRejectionDocument = graphql(`
+  mutation OverturnPhotoRejection($photoId: UUID!) {
+    overturnPhotoRejection(photoId: $photoId) {
+      id
+      moderationStatus
+      moderationReason
     }
   }
 `);
@@ -69,17 +116,21 @@ const ModeratePhotoDocument = graphql(`
  * Queue, with any reasons being typed, stays as it is), and what the Place shows (its Reviews, Photos, ratings
  * and Safety Label) loads again.
  */
-function afterDecision(list: "reviews" | "photos", id: string) {
+function afterDecision(list: "reviews" | "photos" | "rejectedReviews" | "rejectedPhotos", id: string) {
   return {
     update(cache: ApolloCache) {
       cache.updateQuery({ query: ModeratorQueueDocument }, (data) => {
         if (!data) return data;
-        const { reviews, photos } = data.moderatorQueue;
+        const { reviews, photos, rejectedReviews, rejectedPhotos } = data.moderatorQueue;
         return {
           moderatorQueue: {
             ...data.moderatorQueue,
             reviews: list === "reviews" ? reviews.filter((q) => q.review.id !== id) : reviews,
             photos: list === "photos" ? photos.filter((q) => q.photo.id !== id) : photos,
+            rejectedReviews:
+              list === "rejectedReviews" ? rejectedReviews.filter((q) => q.review.id !== id) : rejectedReviews,
+            rejectedPhotos:
+              list === "rejectedPhotos" ? rejectedPhotos.filter((q) => q.photo.id !== id) : rejectedPhotos,
           },
         };
       });
@@ -107,7 +158,7 @@ function ModeratorQueue() {
       </p>
     );
   if (!data) return null;
-  const { reviews, photos } = data.moderatorQueue;
+  const { reviews, photos, rejectedReviews, rejectedPhotos } = data.moderatorQueue;
   const card = "grid gap-4 rounded-xl border border-line bg-card p-4 text-sm lg:grid-cols-[1fr_18rem]";
   return (
     <section className="flex flex-col gap-5">
@@ -160,7 +211,91 @@ function ModeratorQueue() {
           </li>
         ))}
       </ul>
+      <header className="mt-4 flex flex-col gap-1">
+        <h2 className="text-2xl">Rejected by the Automated Check</h2>
+        <p className="text-muted">
+          For 30 days after the check Rejects something, a Moderator can overturn that: Approve publishes it.
+        </p>
+      </header>
+      {rejectedReviews.length === 0 && rejectedPhotos.length === 0 && (
+        <p className="rounded-xl bg-forest-50 p-4 text-sm text-muted">Nothing Rejected in the last 30 days.</p>
+      )}
+      <ul aria-label="Reviews Rejected by the Automated Check" className="flex flex-col gap-3">
+        {rejectedReviews.map(({ review, checkVerdicts }) => (
+          <li key={review.id} className={card}>
+            <div className="flex flex-col gap-1">
+              <p className="font-serif text-xl">{review.placeName}</p>
+              <p className="text-xs text-muted">
+                {review.authorName ?? "A former member"} · Safety {review.safetyScore}/5
+              </p>
+              {review.text && <p className="mt-1">&ldquo;{review.text}&rdquo;</p>}
+              <CheckVerdicts verdicts={checkVerdicts} />
+            </div>
+            <OverturnReview reviewId={review.id} />
+          </li>
+        ))}
+      </ul>
+      <ul aria-label="Photos Rejected by the Automated Check" className="flex flex-col gap-3">
+        {rejectedPhotos.map(({ photo, viewUrl, checkVerdicts }) => (
+          <li key={photo.id} className={card}>
+            <div className="flex flex-col gap-2">
+              {/* A short-lived link to the privately kept, cleaned copy. */}
+              <img
+                src={viewUrl}
+                alt="Photo the Automated Check Rejected"
+                className="max-h-64 self-start rounded-lg object-contain"
+              />
+              <CheckVerdicts verdicts={checkVerdicts} />
+            </div>
+            <OverturnPhoto photoId={photo.id} />
+          </li>
+        ))}
+      </ul>
     </section>
+  );
+}
+
+function OverturnReview({ reviewId }: { reviewId: string }) {
+  const [overturn, { loading }] = useMutation(
+    OverturnReviewRejectionDocument,
+    afterDecision("rejectedReviews", reviewId),
+  );
+  return <Overturn loading={loading} overturn={async () => void (await overturn({ variables: { reviewId } }))} />;
+}
+
+function OverturnPhoto({ photoId }: { photoId: string }) {
+  const [overturn, { loading }] = useMutation(OverturnPhotoRejectionDocument, afterDecision("rejectedPhotos", photoId));
+  return <Overturn loading={loading} overturn={async () => void (await overturn({ variables: { photoId } }))} />;
+}
+
+/** Overturn a Rejection by the Automated Check: Approve publishes it. */
+function Overturn({ loading, overturn }: { loading: boolean; overturn: () => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null);
+  async function approve() {
+    setError(null);
+    try {
+      await overturn();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-paper p-3">
+      <p className="font-serif text-lg">Overturn</p>
+      <button
+        type="button"
+        disabled={loading}
+        onClick={() => void approve()}
+        className="rounded-md bg-forest-900 px-3 py-1.5 text-white hover:bg-forest-800 disabled:opacity-60"
+      >
+        Approve
+      </button>
+      {error && (
+        <span role="alert" className="text-xs text-avoid">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 

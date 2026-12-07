@@ -23,7 +23,7 @@ from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository, UploadMissingError
 from src.repositories.review_repository import ReviewRepository
 from src.schemas.photos import PhotoOut, PhotoUpload
-from src.services.moderation_service import CHECK_LEASE, GAVE_UP_REASON, next_attempt_at
+from src.services.moderation_service import CHECK_LEASE, GAVE_UP_REASON, OVERTURN_WITHIN, next_attempt_at
 from src.services.photo_images import UNREADABLE, CleanedPhoto, UnusableImageError, clean
 
 logger = logging.getLogger(__name__)
@@ -167,11 +167,16 @@ class PhotoService:
             return False
         for stage, given in kept:  # kept for Moderators, committed with the decision
             await self._photos.add_check_verdict(photo, stage, given)
-        if verdict.outcome is ModerationStatus.APPROVED and cleaned is not None:
+        if verdict.outcome in (ModerationStatus.APPROVED, ModerationStatus.REJECTED) and cleaned is not None:
+            # Kept privately: Approved ones until their Review is public; Rejected ones in case a Moderator
+            # overturns that (docs/adr/0006).
             await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type, hidden=True)
             photo.published_at = now
             photo.files_at = PhotoFiles.HIDDEN
-        await self._photos.set_moderation(photo, verdict.outcome, verdict.reason, commit=False)
+        kept_for_overturning = now if cleaned is not None else None  # an unusable image has nothing to keep
+        await self._photos.set_moderation(
+            photo, verdict.outcome, verdict.reason, commit=False, by_check_at=kept_for_overturning
+        )
         if verdict.outcome is ModerationStatus.REJECTED and photo.author_id is not None:
             if self._notifications is None:
                 raise RuntimeError("processing Photos needs a NotificationRepository")
@@ -225,17 +230,26 @@ class PhotoService:
         else:
             await self._photos.schedule_retry(photo, photo.check_attempts + 1, retry_at)
 
-    async def reject_review_photos(self, review_id: uuid.UUID) -> list[uuid.UUID]:
+    async def reject_review_photos(self, review_id: uuid.UUID, by_check_at: datetime | None = None) -> list[uuid.UUID]:
         """Reject a Rejected Review's Photos, in the caller's transaction.
 
-        Returns the ids of those never cleaned, whose originals ``delete_originals`` should remove after commit.
+        If the Automated Check Rejected the Review (``by_check_at``), its Approved Photos keep their files
+        privately, to come back if a Moderator overturns that. Returns the ids of those never cleaned, whose
+        originals ``delete_originals`` should remove after commit.
         """
         never_cleaned = []
         for photo in await self._photos.lock_not_rejected_on_review(review_id):
-            await self._photos.set_moderation(photo, ModerationStatus.REJECTED, REVIEW_REJECTED, commit=False)
+            kept = by_check_at if photo.moderation_status is ModerationStatus.APPROVED else None
+            await self._photos.set_moderation(
+                photo, ModerationStatus.REJECTED, REVIEW_REJECTED, commit=False, by_check_at=kept
+            )
             if photo.published_at is None:
                 never_cleaned.append(photo.id)
         return never_cleaned
+
+    async def restore_review_photos(self, review_id: uuid.UUID) -> None:
+        """Approve again, in the caller's transaction, the Photos kept when the check Rejected their Review."""
+        await self._photos.approve_kept_with_review(review_id, REVIEW_REJECTED)
 
     async def mark_review_files_due(self, review_id: uuid.UUID) -> None:
         """Note, in the caller's transaction, that a Review's status changed, so its Photos' files may move."""
@@ -250,7 +264,11 @@ class PhotoService:
                 logger.exception("Could not delete the original of photo %s", photo_id)
 
     async def sync_files(
-        self, limit: int = 100, review_id: uuid.UUID | None = None, photo_id: uuid.UUID | None = None
+        self,
+        limit: int = 100,
+        review_id: uuid.UUID | None = None,
+        photo_id: uuid.UUID | None = None,
+        now: datetime | None = None,
     ) -> int:
         """Move due Photos' files to where they belong, one Photo per transaction; returns how many moved.
 
@@ -263,7 +281,7 @@ class PhotoService:
             if locked is None:
                 continue  # another worker has it, or it's done
             photo, review_status = locked
-            target = files_belong(photo, review_status)
+            target = files_belong(photo, review_status, now or datetime.utcnow())
             try:
                 if target is not photo.files_at:
                     await self._storage.move_files(photo.id, target)
@@ -278,6 +296,14 @@ class PhotoService:
             await self._photos.files_moved(photo, target)
             moved += 1
         return moved
+
+    async def delete_expired_rejections(self, now: datetime) -> int:
+        """Delete the cleaned files kept for Photos the check Rejected more than ``OVERTURN_WITHIN`` ago."""
+        await self._photos.mark_expired_rejections_due(now - OVERTURN_WITHIN)
+        deleted = 0
+        while moved := await self.sync_files(now=now):
+            deleted += moved
+        return deleted
 
     async def due_for_check(self, now: datetime, limit: int = 100) -> list[uuid.UUID]:
         """Pending Photos whose check is due."""
@@ -326,10 +352,16 @@ class PhotoService:
         return len(photo_ids)
 
 
-def files_belong(photo: Photo, review_status: ModerationStatus) -> PhotoFiles:
-    """Where a Photo's cleaned files belong, given its and its Review's Moderation Status."""
-    if photo.moderation_status is ModerationStatus.REJECTED or photo.published_at is None:
+def files_belong(photo: Photo, review_status: ModerationStatus, now: datetime) -> PhotoFiles:
+    """Where a Photo's cleaned files belong, given its and its Review's Moderation Status.
+
+    A Photo the Automated Check Rejected keeps them privately while a Moderator may overturn that.
+    """
+    if photo.published_at is None:
         return PhotoFiles.NONE
+    if photo.moderation_status is ModerationStatus.REJECTED:
+        overturnable = photo.rejected_by_check_at is not None and photo.rejected_by_check_at >= now - OVERTURN_WITHIN
+        return PhotoFiles.HIDDEN if overturnable else PhotoFiles.NONE
     if photo.moderation_status is ModerationStatus.APPROVED and review_status is ModerationStatus.APPROVED:
         return PhotoFiles.PUBLIC
     return PhotoFiles.HIDDEN

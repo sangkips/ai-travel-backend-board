@@ -49,6 +49,8 @@ class Photo(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # When the Automated Check restored it after Reports; it may do so once (docs/adr/0006).
     restored_by_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the Automated Check Rejected it: a Moderator may overturn that for 30 days (docs/adr/0006).
+    rejected_by_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     # Where its cleaned files are, and whether that may no longer match where they belong (public only
     # while it and its Review are Approved). Decisions set files_due; PhotoService.sync_files moves them.
     files_at: Mapped[PhotoFiles] = mapped_column(

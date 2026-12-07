@@ -130,3 +130,5 @@ PR 1 built: each Queue item lists its Check Verdicts, oldest first, including th
 PR 2 built (API only): what the first check can't decide gets a second opinion; the Queue already shows it as "Second opinion: …".
 
 PR 3 built (API; the Queue already shows it as "After Reports: …"): when Reports hide an item the check looks again, told their reasons, and restores it (once), Rejects it, or leaves it for a Moderator.
+
+PR 4 built: the Queue's "Rejected by the Automated Check" section lists what the check Rejected in the last 30 days (Reviews and Photos, each with its Check Verdicts); Approve overturns it (`overturnReviewRejection`, `overturnPhotoRejection`).

@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# A Moderator may overturn a Rejection by the Automated Check for this long (docs/adr/0006).
+OVERTURN_WITHIN = timedelta(days=30)
 # After this long without a successful check, a Moderator takes over.
 GIVE_UP_AFTER = timedelta(hours=24)
 # Wait before retry N (1-based); the last gap repeats.
@@ -82,7 +84,7 @@ class ModerationService:
         if review is None:
             return
         try:
-            await self._decide(review)
+            await self._decide(review, now)
         except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
             if isinstance(exc, CheckUnavailableError):  # retried; logged so a bad setting doesn't fail in silence
                 logger.warning("Automated Check unavailable for review %s, will retry: %s", review_id, exc)
@@ -93,7 +95,7 @@ class ModerationService:
             if failed is not None and failed.moderation_status is ModerationStatus.PENDING:
                 await self._record_failure(failed, now)
 
-    async def _decide(self, review: Review) -> None:
+    async def _decide(self, review: Review, now: datetime) -> None:
         """Screen a claimed review (if it has text) and apply the verdict."""
         if not review.text:
             await self.approve(review)
@@ -115,7 +117,7 @@ class ModerationService:
         if verdict.outcome is ModerationStatus.APPROVED:
             await self.approve(review)
         elif verdict.outcome is ModerationStatus.REJECTED:
-            await self.reject(review, verdict.reason)
+            await self.reject(review, verdict.reason, by_check_at=now)  # a Moderator may overturn it for a while
         else:
             await self._reviews.set_moderation(review, verdict.outcome, verdict.reason)
 
@@ -174,13 +176,19 @@ class ModerationService:
         await self._sync_photo_files(review)
         await self._publish_events(review, None, old_label)
 
-    async def reject(self, review: Review, reason: str | None) -> None:
-        """Hide a Review for good and tell its author why (status and notification in one transaction).
+    async def reject(self, review: Review, reason: str | None, by_check_at: datetime | None = None) -> None:
+        """Hide a Review and tell its author why (status and notification in one transaction).
 
-        Its Photos are Rejected with it (no notification of their own) and their files deleted.
+        Its Photos are Rejected with it (no notification of their own) and their files deleted, unless the
+        Automated Check Rejected it (``by_check_at``): then its Approved Photos' files are kept privately, to
+        come back if a Moderator overturns that within 30 days (docs/adr/0006).
         """
-        await self._reviews.set_moderation(review, ModerationStatus.REJECTED, reason, commit=False)
-        never_cleaned = await self._review_photos.reject_review_photos(review.id) if self._review_photos else []
+        await self._reviews.set_moderation(
+            review, ModerationStatus.REJECTED, reason, commit=False, by_check_at=by_check_at
+        )
+        never_cleaned = (
+            await self._review_photos.reject_review_photos(review.id, by_check_at) if self._review_photos else []
+        )
         if review.author_id is not None:
             await self._notifications.create(
                 Notification(
