@@ -7,7 +7,7 @@ are chosen by ``MODERATION_PROVIDER``.
 from dataclasses import dataclass
 from typing import Protocol
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, ReportReason
 
 
 @dataclass(frozen=True)
@@ -44,4 +44,12 @@ class ContentChecker(Protocol):
 
     async def second_opinion_photo(self, photo: bytes, content_type: str, first: Verdict) -> Verdict:
         """Look again at a Photo the first check couldn't decide (told why), for a firmer Verdict."""
+        ...
+
+    async def after_reports(self, text: str, reasons: list[ReportReason]) -> Verdict:
+        """Look again at a Review's ``text`` that Reports hid (told their reasons): Approve restores it."""
+        ...
+
+    async def after_reports_photo(self, photo: bytes, content_type: str, reasons: list[ReportReason]) -> Verdict:
+        """Look again at a Photo that Reports hid (told their reasons): Approve restores it."""
         ...

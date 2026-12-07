@@ -153,6 +153,26 @@ class PhotoStorageRepository:
             ExpiresIn=VIEW_URL_LIFETIME_SECONDS,
         )
 
+    async def read_cleaned(self, photo_id: uuid.UUID, files_at: PhotoFiles) -> bytes:
+        """A cleaned Photo's full-size file, from wherever its files are; UploadMissingError if it has none."""
+        if files_at is PhotoFiles.NONE:
+            raise UploadMissingError(photo_id)
+        bucket, key = (
+            (settings.PHOTO_PUBLIC_BUCKET, _full_key(photo_id))
+            if files_at is PhotoFiles.PUBLIC
+            else (settings.PHOTO_INCOMING_BUCKET, HIDDEN_PREFIX + _full_key(photo_id))
+        )
+
+        def read() -> bytes:
+            try:
+                return self._s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                    raise UploadMissingError(photo_id) from exc
+                raise
+
+        return await asyncio.to_thread(read)
+
     async def move_files(self, photo_id: uuid.UUID, to: PhotoFiles) -> None:
         """Put a Photo's cleaned files where they belong: public, hidden, or nowhere (all safe to repeat)."""
         if to is PhotoFiles.PUBLIC:

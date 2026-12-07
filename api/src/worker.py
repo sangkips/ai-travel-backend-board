@@ -20,10 +20,12 @@ from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository
 from src.repositories.place_repository import PlaceRepository
+from src.repositories.report_repository import ReportRepository
 from src.repositories.review_repository import ReviewRepository
 from src.services.moderation_service import ModerationService
 from src.services.photo_service import PhotoService
 from src.services.place_service import PlaceService
+from src.services.report_service import ReportService
 from src.settings import settings
 from src.valkey_client import open_valkey
 
@@ -59,6 +61,45 @@ async def check_review(review_id: str, now: str | None = None) -> None:
             review_photos=PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository()),
         )
         await service.check_review(uuid.UUID(review_id), _now(now))
+
+
+@broker.task(task_name="look_after_reports")
+async def look_after_reports(review_id: str) -> None:
+    """The Automated Check looks again at a Review that Reports hid (docs/adr/0006)."""
+    async with AsyncSessionLocal() as db, open_valkey() as valkey:
+        photos = PhotoService(PhotoRepository(db), ReviewRepository(db), PhotoStorageRepository())
+        moderation = ModerationService(
+            ReviewRepository(db),
+            PlaceRepository(db),
+            NotificationRepository(db),
+            EventsRepository(valkey),
+            review_photos=photos,
+        )
+        service = ReportService(
+            ReportRepository(db),
+            ReviewRepository(db),
+            moderation,
+            PhotoRepository(db),
+            PhotoStorageRepository(),
+            src.moderation.get_checker(),
+        )
+        await service.look_after_reports(uuid.UUID(review_id))
+
+
+@broker.task(task_name="look_after_reports_at_photo")
+async def look_after_reports_at_photo(photo_id: str) -> None:
+    """The Automated Check looks again at a Photo that Reports hid (docs/adr/0006)."""
+    async with AsyncSessionLocal() as db:
+        service = ReportService(
+            ReportRepository(db),
+            ReviewRepository(db),
+            ModerationService(ReviewRepository(db), PlaceRepository(db), NotificationRepository(db)),
+            PhotoRepository(db),
+            PhotoStorageRepository(),
+            src.moderation.get_checker(),
+            NotificationRepository(db),
+        )
+        await service.look_after_reports_at_photo(uuid.UUID(photo_id))
 
 
 @broker.task(task_name="process_photo")
