@@ -1,6 +1,6 @@
 # The Automated Check decides what it can, and keeps its reasons for Moderators
 
-Status: accepted 2026-12-07, built in four steps (web/PLAN.md, "AI moderation"): the kept Check Verdicts and the second opinion are built; the look after Reports and overturning Rejections follow, so until then those parts below describe what is planned.
+Status: accepted 2026-12-07, built in four steps (web/PLAN.md, "AI moderation"): the kept Check Verdicts, the second opinion and the look after Reports are built; overturning Rejections follows, so until then that part below describes what is planned.
 
 Moderators are few, and everything waiting for one stays hidden (ADR 0002, ADR 0005). We therefore let the Automated Check take a second, closer look before anything reaches a person:
 
@@ -9,7 +9,7 @@ Moderators are few, and everything waiting for one stays hidden (ADR 0002, ADR 0
 - **Every Check Verdict that isn't a plain first-pass approval is kept** (also when the check gives up after 24 hours, with that as its reason): each Reject and Needs Review, and every verdict of a second opinion or a look after Reports, approvals included, with its reason. The Moderator Queue shows them, so a Moderator sees why the check decided as it did.
 - **Moderators can overturn a Rejection by the Automated Check** within 30 days. A Rejected Photo's cleaned copy (location and camera details already removed) is kept privately for those 30 days so it can be published, then deleted.
 
-People still decide what the check can't, and what it gave up on after 24 hours: we never publish unchecked content (ADR 0002). Accusations against a named private person always go to a Moderator: the check says so with a flag of its own (`accuses_named_person`), not just in its reason, and the code never approves flagged text, nor asks a second opinion about it. When the provider's own safety filter blocked the first check and the same model would look again, there is no second opinion either: the filter would block it again.
+People still decide what the check can't, and what it gave up on after 24 hours: we never publish unchecked content (ADR 0002). Accusations against a named private person always go to a Moderator: the check says so with a flag of its own (`accuses_named_person`), not just in its reason, and the code never approves flagged text, nor asks a second opinion about it. When the provider's own safety filter blocked the first check and the same model would look again, there is no second opinion either: the filter would block it again. The look after Reports uses the second-opinion model; a Review with no text gets none (there is nothing to read), and if the look can't be had (an outage, its job lost, the Photo's files unreadable) it is not retried: the item is already in the Moderator Queue.
 
 ## Considered Options
 

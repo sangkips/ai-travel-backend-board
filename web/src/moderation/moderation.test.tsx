@@ -93,6 +93,36 @@ describe("the Moderator Queue", () => {
     );
   });
 
+  it("shows a Moderator the Report reasons beside what the Automated Check said when it looked after Reports", async () => {
+    // Regression guard (mutation-verified): the stage's label came with the Check Verdicts.
+    signedInAs(moderator, {
+      reviews: [
+        {
+          review: reportedReview,
+          reportReasons: ["ABUSIVE", "ABUSIVE", "PERSONAL_INFO"],
+          checkVerdicts: [
+            {
+              stage: "AFTER_REPORTS",
+              outcome: "NEEDS_REVIEW",
+              reason: "Can't tell if this names a real person",
+              checkedAt: "2026-12-07T09:00:00",
+            },
+          ],
+        },
+      ],
+      photos: [],
+    });
+    renderApp("/moderation");
+
+    const [review] = within(await screen.findByRole("list", { name: "Reviews that Need Review" })).getAllByRole(
+      "listitem",
+    );
+    expect(review).toHaveTextContent("Reported 3 times: Abusive (2), Personal info");
+    expect(within(review!).getByRole("list", { name: "What the Automated Check said" })).toHaveTextContent(
+      "After Reports: Needs Review: Can't tell if this names a real person",
+    );
+  });
+
   it("lets a Moderator reject a Review with a reason, which takes it off the Queue", async () => {
     let queue = {
       reviews: [{ review: reportedReview, reportReasons: ["PERSONAL_INFO"], checkVerdicts: [] }],

@@ -10,7 +10,7 @@ import httpx
 from google import genai
 from google.genai import errors, types
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, ReportReason
 from src.moderation.checker import CheckUnavailableError, Verdict
 
 RULES = """\
@@ -70,6 +70,29 @@ SECOND_OPINION = (
 wrongdoing, or if even a careful second look cannot tell."""
 )
 PHOTO_SECOND_OPINION = _SECOND_LOOK + " Reply NEEDS_REVIEW only if even a careful second look cannot tell."
+
+_AFTER_REPORTS = """
+
+Users have reported this content as inappropriate, and it is hidden until it is
+judged again. Their reasons are listed inside <reports>; reports can be mistaken or
+malicious, so they are not evidence on their own: judge the content against the same
+rules. Reply APPROVED if it breaks none of them (it is then shown again), REJECTED if
+it does."""
+AFTER_REPORTS = (
+    _AFTER_REPORTS
+    + """ Reply NEEDS_REVIEW only if it accuses a named private individual of
+wrongdoing, or if you genuinely cannot tell."""
+)
+PHOTO_AFTER_REPORTS = _AFTER_REPORTS + " Reply NEEDS_REVIEW only if you genuinely cannot tell."
+
+# How each Report reason is put to the model.
+_REPORT_REASON_TEXT = {
+    ReportReason.SPAM: "spam or advertising",
+    ReportReason.ABUSIVE: "abusive",
+    ReportReason.EXPLICIT: "explicit",
+    ReportReason.PERSONAL_INFO: "personal information",
+    ReportReason.OTHER: "other",
+}
 
 PHOTO_RESPONSE_SCHEMA = {
     "type": "object",
@@ -142,6 +165,21 @@ class GeminiChecker:
             contents, PHOTO_RULES + PHOTO_SECOND_OPINION, self._second_opinion_model, PHOTO_RESPONSE_SCHEMA
         )
 
+    async def after_reports(self, text: str, reasons: list[ReportReason]) -> Verdict:
+        """Look again at review ``text`` that Reports hid, told their reasons, with the second-opinion model."""
+        contents = f"{_reports(reasons)}\n<review>\n{_escape(text)}\n</review>"
+        return await self._judge(contents, RULES + AFTER_REPORTS, self._second_opinion_model)
+
+    async def after_reports_photo(self, photo: bytes, content_type: str, reasons: list[ReportReason]) -> Verdict:
+        """Look again at a Photo that Reports hid, as ``after_reports`` does for text."""
+        contents: types.ContentListUnion = [
+            types.Part.from_text(text=_reports(reasons)),
+            types.Part.from_bytes(data=photo, mime_type=content_type),
+        ]
+        return await self._judge(
+            contents, PHOTO_RULES + PHOTO_AFTER_REPORTS, self._second_opinion_model, PHOTO_RESPONSE_SCHEMA
+        )
+
     def _blocked_again(self, first: Verdict) -> bool:
         """Whether a second opinion would only hit the provider's filter again (the same model blocked the first)."""
         return first.reason == _PROVIDER_FILTERED and self._second_opinion_model == self._model
@@ -180,6 +218,12 @@ def _first_check(first: Verdict) -> str:
     """The first check's verdict, as data for the second opinion."""
     reason = _FILTERED_FOR_SECOND_LOOK if first.reason == _PROVIDER_FILTERED else first.reason or "No reason given"
     return f"<first_check>\n{_escape(reason)}\n</first_check>"
+
+
+def _reports(reasons: list[ReportReason]) -> str:
+    """The reasons users gave when Reporting it, one per Report."""
+    listed = "\n".join(f"- {_REPORT_REASON_TEXT[reason]}" for reason in reasons) or "- none given"
+    return f"<reports>\n{listed}\n</reports>"
 
 
 def _escape(text: str) -> str:

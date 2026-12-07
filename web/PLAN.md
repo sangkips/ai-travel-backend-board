@@ -128,3 +128,5 @@ Four PRs (agreed 2026-12-07): 1) Check Verdicts kept and shown in the Moderator 
 PR 1 built: each Queue item lists its Check Verdicts, oldest first, including the check giving up after 24 hours.
 
 PR 2 built (API only): what the first check can't decide gets a second opinion; the Queue already shows it as "Second opinion: …".
+
+PR 3 built (API; the Queue already shows it as "After Reports: …"): when Reports hide an item the check looks again, told their reasons, and restores it (once), Rejects it, or leaves it for a Moderator.

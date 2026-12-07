@@ -7,6 +7,7 @@ without the stack up), the dependent fixtures ``skip`` rather than fail.
 """
 
 import os
+from collections.abc import Awaitable, Callable
 
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("DOCKER_ENV", "false")
@@ -129,6 +130,46 @@ class ScriptedChecker:
         # The second opinion's verdict (for text and Photos); None: it agrees with the first check.
         self.second: tuple[str, str | None] | None = None
         self.second_opinions_given: list[str | None] = []  # the first check's reason each one was told
+        # The look after Reports' verdict; None: unsure, so a Moderator decides.
+        self.after: tuple[str, str | None] | None = None
+        self.after_reports_given: list[list[str]] = []  # the Report reasons each look was told
+        # An async callable run once while the next look is thinking.
+        self.while_looking: Callable[[], Awaitable[None]] | None = None
+
+    def after_reports_approves(self, accuses_named_person: bool = False) -> None:
+        self.after = ("APPROVED", None)
+        self.after_accuses_named_person = accuses_named_person
+
+    def after_reports_rejects(self, reason: str) -> None:
+        self.after = ("REJECTED", reason)
+
+    def after_reports_unsure(self, reason: str) -> None:
+        self.after = ("NEEDS_REVIEW", reason)
+
+    def after_reports_fails(self) -> None:
+        self.after = ("UNAVAILABLE", None)
+
+    async def after_reports(self, text: str, reasons):
+        return await self._after(reasons)
+
+    async def after_reports_photo(self, photo: bytes, content_type: str, reasons):
+        return await self._after(reasons)
+
+    async def _after(self, reasons):
+        from src.models.enums import ModerationStatus
+        from src.moderation.checker import CheckUnavailableError, Verdict
+
+        self.after_reports_given.append([str(r) for r in reasons])
+        scripted = self.after
+        if self.while_looking is not None:
+            meanwhile, self.while_looking = self.while_looking, None
+            await meanwhile()
+        if scripted is None:
+            return Verdict(ModerationStatus.NEEDS_REVIEW, "Unscripted: a Moderator decides")
+        outcome, reason = scripted
+        if outcome == "UNAVAILABLE":
+            raise CheckUnavailableError("scripted outage")
+        return Verdict(ModerationStatus(outcome), reason, getattr(self, "after_accuses_named_person", False))
 
     def second_opinion_approves(self, accuses_named_person: bool = False) -> None:
         self.second = ("APPROVED", None)

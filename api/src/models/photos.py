@@ -47,6 +47,8 @@ class Photo(Base):
     checking_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # lease held by a running job
     # Set once its cleaned files first went public; hidden Photos keep them privately under hidden/.
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the Automated Check restored it after Reports; it may do so once (docs/adr/0006).
+    restored_by_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Where its cleaned files are, and whether that may no longer match where they belong (public only
     # while it and its Review are Approved). Decisions set files_due; PhotoService.sync_files moves them.
     files_at: Mapped[PhotoFiles] = mapped_column(

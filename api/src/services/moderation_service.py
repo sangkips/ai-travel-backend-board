@@ -39,7 +39,7 @@ GAVE_UP_REASON = "The Automated Check was unavailable for 24 hours"
 ACCUSATION_REASON = "Accuses a named private person of wrongdoing: a Moderator decides"
 
 
-def _accusations_to_a_moderator(verdict: Verdict) -> Verdict:
+def accusations_to_a_moderator(verdict: Verdict) -> Verdict:
     """The check never approves text accusing a named private person: it Needs Review instead (docs/adr/0006)."""
     if verdict.accuses_named_person and verdict.outcome is ModerationStatus.APPROVED:
         return Verdict(ModerationStatus.NEEDS_REVIEW, ACCUSATION_REASON, accuses_named_person=True)
@@ -99,11 +99,11 @@ class ModerationService:
             await self.approve(review)
             return
         assert self._checker is not None, "checking text needs a ContentChecker"
-        first = _accusations_to_a_moderator(await self._checker.check(review.text))
+        first = accusations_to_a_moderator(await self._checker.check(review.text))
         kept = [] if first.outcome is ModerationStatus.APPROVED else [(CheckStage.FIRST_CHECK, first)]
         verdict = first
         if first.outcome is ModerationStatus.NEEDS_REVIEW and not first.accuses_named_person:  # docs/adr/0006
-            verdict = _accusations_to_a_moderator(await self._checker.second_opinion(review.text, first))
+            verdict = accusations_to_a_moderator(await self._checker.second_opinion(review.text, first))
             kept.append((CheckStage.SECOND_OPINION, verdict))
         # A check that outlived its lease may have been overtaken by another, or a Moderator: decide only once.
         current = await self._reviews.get_for_update(review.id)

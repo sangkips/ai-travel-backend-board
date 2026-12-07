@@ -1,7 +1,9 @@
 """A checker that approves everything; settings refuse it outside dev and test."""
 
-from src.models.enums import ModerationStatus
+from src.models.enums import ModerationStatus, ReportReason
 from src.moderation.checker import Verdict
+
+NO_LOOK_AFTER_REPORTS = "No AI provider to look after Reports: a Moderator decides"
 
 
 class ApproveEverything:
@@ -22,3 +24,11 @@ class ApproveEverything:
     async def second_opinion_photo(self, photo: bytes, content_type: str, first: Verdict) -> Verdict:
         """Approve a Photo unconditionally."""
         return Verdict(ModerationStatus.APPROVED)
+
+    async def after_reports(self, text: str, reasons: list[ReportReason]) -> Verdict:
+        """Leave Reported text for a Moderator: approving everything would undo every Report."""
+        return Verdict(ModerationStatus.NEEDS_REVIEW, NO_LOOK_AFTER_REPORTS)
+
+    async def after_reports_photo(self, photo: bytes, content_type: str, reasons: list[ReportReason]) -> Verdict:
+        """Leave a Reported Photo for a Moderator."""
+        return Verdict(ModerationStatus.NEEDS_REVIEW, NO_LOOK_AFTER_REPORTS)

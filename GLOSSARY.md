@@ -91,7 +91,7 @@ One decision of the Automated Check on a Review or Photo (Approved, Rejected or 
 _Avoid_: AI log, flag reason
 
 **Report**:
-A user's flag, with a reason (spam, abusive, explicit, personal info, other), that a public Review or Photo is inappropriate. Authors can't report their own, and each user reports an item once. Three open Reports from different users hide it (it Needs Review) until a Moderator decides; a decision settles them, so hiding it again takes three new ones.
+A user's flag, with a reason (spam, abusive, explicit, personal info, other), that a public Review or Photo is inappropriate. Authors can't report their own, and each user reports an item once. Three open Reports from different users hide it (it Needs Review); the Automated Check then looks again, told their reasons, and may restore it (only once per item), Reject it, or leave it for a Moderator. A decision settles them, so hiding it again takes three new ones.
 _Avoid_: Flag, complaint
 
 **Moderator Queue**:

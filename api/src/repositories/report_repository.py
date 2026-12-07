@@ -84,3 +84,21 @@ class ReportRepository:
         await self.db.execute(
             update(Report).where(Report.photo_id == photo_id, Report.resolved_at.is_(None)).values(resolved_at=now)
         )
+
+    async def open_on_review(self, review_id: uuid.UUID) -> list[tuple[uuid.UUID, ReportReason]]:
+        """A Review's open Reports, oldest first, as (id, reason)."""
+        rows = await self.db.execute(
+            select(Report.id, Report.reason)
+            .where(Report.review_id == review_id, Report.resolved_at.is_(None))
+            .order_by(Report.created_at, Report.id)
+        )
+        return [(report_id, reason) for report_id, reason in rows]
+
+    async def open_on_photo(self, photo_id: uuid.UUID) -> list[tuple[uuid.UUID, ReportReason]]:
+        """A Photo's open Reports, oldest first, as (id, reason)."""
+        rows = await self.db.execute(
+            select(Report.id, Report.reason)
+            .where(Report.photo_id == photo_id, Report.resolved_at.is_(None))
+            .order_by(Report.created_at, Report.id)
+        )
+        return [(report_id, reason) for report_id, reason in rows]
