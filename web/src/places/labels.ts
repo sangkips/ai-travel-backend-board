@@ -1,4 +1,13 @@
-import type { Aspect, PlaceKind, ReportReason, SafetyLabel, TourismType, UserRole } from "@/gql/graphql";
+import type {
+  Aspect,
+  CheckStage,
+  ModerationStatus,
+  PlaceKind,
+  ReportReason,
+  SafetyLabel,
+  TourismType,
+  UserRole,
+} from "@/gql/graphql";
 
 /** Safety Label names as GLOSSARY.md writes them. */
 export const SAFETY_LABEL_TEXT: Record<SafetyLabel, string> = {
@@ -64,4 +73,19 @@ export const REPORT_REASON_HINT: Record<ReportReason, string> = {
   EXPLICIT: "Sexual or graphic content",
   PERSONAL_INFO: "Phone numbers, emails or home addresses",
   OTHER: "Anything else that breaks the rules",
+};
+
+/** Moderation Status names as GLOSSARY.md writes them. */
+export const MODERATION_STATUS_TEXT: Record<ModerationStatus, string> = {
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  NEEDS_REVIEW: "Needs Review",
+};
+
+/** When the Automated Check gave a Check Verdict (docs/adr/0006). */
+export const CHECK_STAGE_TEXT: Record<CheckStage, string> = {
+  FIRST_CHECK: "When posted",
+  SECOND_OPINION: "Second opinion",
+  AFTER_REPORTS: "After Reports",
 };

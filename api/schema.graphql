@@ -12,6 +12,12 @@ input AspectMinimumInput {
   min: Float!
 }
 
+enum CheckStage {
+  FIRST_CHECK
+  SECOND_OPINION
+  AFTER_REPORTS
+}
+
 input CreatePlaceInput {
   name: String!
   lat: Float!
@@ -46,6 +52,13 @@ type GQLAspectSummary {
   aspect: Aspect!
   average: Float
   ratingCount: Int!
+}
+
+type GQLCheckVerdict {
+  stage: CheckStage!
+  outcome: ModerationStatus!
+  reason: String
+  checkedAt: DateTime!
 }
 
 type GQLChildSafetySummary {
@@ -130,11 +143,13 @@ type GQLQueuedPhoto {
   photo: GQLPhoto!
   reportReasons: [ReportReason!]!
   viewUrl: String!
+  checkVerdicts: [GQLCheckVerdict!]!
 }
 
 type GQLQueuedReview {
   review: GQLReview!
   reportReasons: [ReportReason!]!
+  checkVerdicts: [GQLCheckVerdict!]!
 }
 
 type GQLReview {

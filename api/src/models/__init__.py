@@ -6,6 +6,7 @@ Import every model module here so that importing ``src.models`` populates
 new model module must be added to ``__all__`` below.
 """
 
+from src.models.check_verdicts import CheckVerdict
 from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.models.places import Place
@@ -14,4 +15,4 @@ from src.models.reviews import Review
 from src.models.users import User
 from src.models.votes import Vote
 
-__all__ = ["User", "Place", "Review", "Vote", "Notification", "Photo", "Report"]
+__all__ = ["User", "Place", "Review", "Vote", "Notification", "Photo", "Report", "CheckVerdict"]

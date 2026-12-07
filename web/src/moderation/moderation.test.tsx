@@ -32,7 +32,7 @@ function signedInAs(user: object, queue = { reviews: [] as object[], photos: [] 
 describe("the Moderator Queue", () => {
   it("shows a Moderator what Needs Review, with its Report reasons", async () => {
     signedInAs(moderator, {
-      reviews: [{ review: reportedReview, reportReasons: ["SPAM", "PERSONAL_INFO", "SPAM"] }],
+      reviews: [{ review: reportedReview, reportReasons: ["SPAM", "PERSONAL_INFO", "SPAM"], checkVerdicts: [] }],
       photos: [],
     });
     const { user } = renderApp("/");
@@ -47,8 +47,57 @@ describe("the Moderator Queue", () => {
     expect(item).toHaveTextContent("Reported 3 times: Spam (2), Personal info");
   });
 
+  it("shows a Moderator what the Automated Check said about each item, and why", async () => {
+    signedInAs(moderator, {
+      reviews: [
+        {
+          review: reportedReview,
+          reportReasons: [],
+          checkVerdicts: [
+            {
+              stage: "FIRST_CHECK",
+              outcome: "NEEDS_REVIEW",
+              reason: "Accuses a named guide of theft",
+              checkedAt: "2026-12-07T09:00:00",
+            },
+          ],
+        },
+      ],
+      photos: [
+        {
+          photo: { id: "p1" },
+          reportReasons: [],
+          viewUrl: "http://s3.test/hidden/p1",
+          checkVerdicts: [
+            {
+              stage: "FIRST_CHECK",
+              outcome: "NEEDS_REVIEW",
+              reason: "A face is visible",
+              checkedAt: "2026-12-07T09:00:00",
+            },
+          ],
+        },
+      ],
+    });
+    renderApp("/moderation");
+
+    const [review] = within(await screen.findByRole("list", { name: "Reviews that Need Review" })).getAllByRole(
+      "listitem",
+    );
+    expect(within(review!).getByRole("list", { name: "What the Automated Check said" })).toHaveTextContent(
+      "When posted: Needs Review: Accuses a named guide of theft",
+    );
+    const [photo] = within(screen.getByRole("list", { name: "Photos that Need Review" })).getAllByRole("listitem");
+    expect(within(photo!).getByRole("list", { name: "What the Automated Check said" })).toHaveTextContent(
+      "When posted: Needs Review: A face is visible",
+    );
+  });
+
   it("lets a Moderator reject a Review with a reason, which takes it off the Queue", async () => {
-    let queue = { reviews: [{ review: reportedReview, reportReasons: ["PERSONAL_INFO"] }], photos: [] as object[] };
+    let queue = {
+      reviews: [{ review: reportedReview, reportReasons: ["PERSONAL_INFO"], checkVerdicts: [] }],
+      photos: [] as object[],
+    };
     signedInAs(moderator);
     const decisions: unknown[] = [];
     server.use(
@@ -74,7 +123,10 @@ describe("the Moderator Queue", () => {
   });
 
   it("lets a Moderator approve a Review, publishing it again", async () => {
-    let queue = { reviews: [{ review: reportedReview, reportReasons: ["SPAM"] }], photos: [] as object[] };
+    let queue = {
+      reviews: [{ review: reportedReview, reportReasons: ["SPAM"], checkVerdicts: [] }],
+      photos: [] as object[],
+    };
     signedInAs(moderator);
     const decisions: unknown[] = [];
     server.use(
@@ -95,7 +147,10 @@ describe("the Moderator Queue", () => {
   });
 
   it("shows why a decision was refused, and keeps the Review on the Queue", async () => {
-    signedInAs(moderator, { reviews: [{ review: reportedReview, reportReasons: ["SPAM"] }], photos: [] });
+    signedInAs(moderator, {
+      reviews: [{ review: reportedReview, reportReasons: ["SPAM"], checkVerdicts: [] }],
+      photos: [],
+    });
     server.use(
       api.mutation("ModerateReview", () =>
         HttpResponse.json({ data: null, errors: [{ message: "Another Moderator must decide on your own content" }] }),
@@ -143,7 +198,7 @@ describe("the Moderator Queue", () => {
     };
     let queue = {
       reviews: [] as object[],
-      photos: [{ photo, reportReasons: ["EXPLICIT"], viewUrl: "https://private.test/p1?signed" }],
+      photos: [{ photo, reportReasons: ["EXPLICIT"], checkVerdicts: [], viewUrl: "https://private.test/p1?signed" }],
     };
     signedInAs(moderator);
     const decisions: unknown[] = [];
@@ -173,7 +228,7 @@ describe("the Moderator Queue", () => {
   });
 
   it("says when nobody Reported it: the Automated Check couldn't decide", async () => {
-    signedInAs(moderator, { reviews: [{ review: reportedReview, reportReasons: [] }], photos: [] });
+    signedInAs(moderator, { reviews: [{ review: reportedReview, reportReasons: [], checkVerdicts: [] }], photos: [] });
     renderApp("/moderation");
 
     const item = within(await screen.findByRole("list", { name: "Reviews that Need Review" })).getByRole("listitem");
@@ -186,8 +241,8 @@ describe("the Moderator Queue", () => {
     const other = { ...reportedReview, id: "r2", text: "Rude to the guides" };
     let queue = {
       reviews: [
-        { review: reportedReview, reportReasons: ["SPAM"] },
-        { review: other, reportReasons: ["ABUSIVE"] },
+        { review: reportedReview, reportReasons: ["SPAM"], checkVerdicts: [] },
+        { review: other, reportReasons: ["ABUSIVE"], checkVerdicts: [] },
       ],
       photos: [] as object[],
     };
@@ -211,7 +266,10 @@ describe("the Moderator Queue", () => {
   });
 
   it("takes a decided item off the Queue at once, so it can't be decided twice", async () => {
-    signedInAs(moderator, { reviews: [{ review: reportedReview, reportReasons: ["SPAM"] }], photos: [] });
+    signedInAs(moderator, {
+      reviews: [{ review: reportedReview, reportReasons: ["SPAM"], checkVerdicts: [] }],
+      photos: [],
+    });
     let decided = 0;
     server.use(
       api.mutation("ModerateReview", () => {

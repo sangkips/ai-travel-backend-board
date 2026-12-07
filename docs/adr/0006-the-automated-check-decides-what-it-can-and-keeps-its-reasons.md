@@ -1,0 +1,23 @@
+# The Automated Check decides what it can, and keeps its reasons for Moderators
+
+Status: accepted 2026-12-07, built in four steps (web/PLAN.md, "AI moderation"): the kept Check Verdicts first; the second opinion, the look after Reports, and overturning Rejections follow, so until then those parts below describe what is planned.
+
+Moderators are few, and everything waiting for one stays hidden (ADR 0002, ADR 0005). We therefore let the Automated Check take a second, closer look before anything reaches a person:
+
+- **Second opinion.** When the first check Needs Review (unsure, or the provider's own safety filter blocked it), the check runs again, asked for a firm verdict and told what the first one said. Only what it still can't decide goes to the Moderator Queue.
+- **After Reports.** When three Reports hide a Review or Photo, the check looks again with the Report reasons. It may Reject it (the author is told why), restore it, or leave it for a Moderator. It may restore an item **once**: if it is Reported again, it goes to a Moderator, so brigading can't make it flap up and down or run up AI calls.
+- **Every Check Verdict that isn't a plain first-pass approval is kept** (also when the check gives up after 24 hours, with that as its reason): each Reject and Needs Review, and every verdict of a second opinion or a look after Reports, approvals included, with its reason. The Moderator Queue shows them, so a Moderator sees why the check decided as it did.
+- **Moderators can overturn a Rejection by the Automated Check** within 30 days. A Rejected Photo's cleaned copy (location and camera details already removed) is kept privately for those 30 days so it can be published, then deleted.
+
+People still decide what the check can't, and what it gave up on after 24 hours: we never publish unchecked content (ADR 0002). Accusations against a named private person always go to a Moderator.
+
+## Considered Options
+
+- **No Moderators: the check's word is final**: rejected. It makes mistakes, some calls (accusations, defamation) carry legal risk, and someone must be able to overturn it.
+- **Publish after 24 hours if the check is down**: rejected, it publishes unchecked Photos.
+- **Store every verdict, plain approvals too**: rejected for now; that is a row per Review and Photo for little a Moderator would act on.
+- **The check may restore Reported content every time**: rejected, see brigading above.
+
+## Consequences
+
+Content the first pass can't decide costs a second AI call; Reported content costs one more. The second opinion may use a stronger model (`GEMINI_SECOND_OPINION_MODEL`, defaulting to `GEMINI_MODEL`). Rejected Photos' cleaned files now stay under `hidden/` for 30 days instead of being deleted at once; the incoming bucket's lifecycle rule must still cover only `incoming/` (docs/deployment.md).

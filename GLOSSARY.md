@@ -86,6 +86,10 @@ _Avoid_: Visibility, state
 The AI screening every new Review and Photo goes through before it can be Approved. It rejects abusive, explicit, spam, or contact-detail content, never honest negative experiences.
 _Avoid_: Filter, scan, AI review
 
+**Check Verdict**:
+One decision of the Automated Check on a Review or Photo (Approved, Rejected or Needs Review) with its reason, at one stage: when posted, as a second opinion, or after Reports. Every one that isn't a plain approval when posted is kept (including the check giving up after 24 hours), and the Moderator Queue shows them.
+_Avoid_: AI log, flag reason
+
 **Report**:
 A user's flag, with a reason (spam, abusive, explicit, personal info, other), that a public Review or Photo is inappropriate. Authors can't report their own, and each user reports an item once. Three open Reports from different users hide it (it Needs Review) until a Moderator decides; a decision settles them, so hiding it again takes three new ones.
 _Avoid_: Flag, complaint

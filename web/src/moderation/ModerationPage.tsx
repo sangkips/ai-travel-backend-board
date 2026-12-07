@@ -5,8 +5,8 @@ import { Link } from "react-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { errorMessage } from "@/errors";
 import { graphql } from "@/gql";
-import type { ModeratorDecision, ReportReason } from "@/gql/graphql";
-import { REPORT_REASON_TEXT } from "@/places/labels";
+import type { CheckStage, ModerationStatus, ModeratorDecision, ReportReason } from "@/gql/graphql";
+import { CHECK_STAGE_TEXT, MODERATION_STATUS_TEXT, REPORT_REASON_TEXT } from "@/places/labels";
 
 const ModeratorQueueDocument = graphql(`
   query ModeratorQueue {
@@ -20,6 +20,12 @@ const ModeratorQueueDocument = graphql(`
           text
         }
         reportReasons
+        checkVerdicts {
+          stage
+          outcome
+          reason
+          checkedAt
+        }
       }
       photos {
         photo {
@@ -27,6 +33,12 @@ const ModeratorQueueDocument = graphql(`
         }
         reportReasons
         viewUrl
+        checkVerdicts {
+          stage
+          outcome
+          reason
+          checkedAt
+        }
       }
     }
   }
@@ -111,7 +123,7 @@ function ModeratorQueue() {
       )}
       <h2 className="text-2xl">Reviews</h2>
       <ul aria-label="Reviews that Need Review" className="flex flex-col gap-3">
-        {reviews.map(({ review, reportReasons }) => (
+        {reviews.map(({ review, reportReasons, checkVerdicts }) => (
           <li key={review.id} className={card}>
             <div className="flex flex-col gap-1">
               <p className="font-serif text-xl">{review.placeName}</p>
@@ -122,6 +134,7 @@ function ModeratorQueue() {
               <p className="mt-2 rounded-md bg-caution-50 px-2 py-1 text-xs text-caution-ink">
                 {reportSummary(reportReasons)}
               </p>
+              <CheckVerdicts verdicts={checkVerdicts} />
             </div>
             <DecideReview reviewId={review.id} />
           </li>
@@ -129,7 +142,7 @@ function ModeratorQueue() {
       </ul>
       <h2 className="text-2xl">Photos</h2>
       <ul aria-label="Photos that Need Review" className="flex flex-col gap-3">
-        {photos.map(({ photo, reportReasons, viewUrl }) => (
+        {photos.map(({ photo, reportReasons, viewUrl, checkVerdicts }) => (
           <li key={photo.id} className={card}>
             <div className="flex flex-col gap-2">
               {/* A short-lived link to the private file: Photos that Need Review aren't public. */}
@@ -141,6 +154,7 @@ function ModeratorQueue() {
               <p className="rounded-md bg-caution-50 px-2 py-1 text-xs text-caution-ink">
                 {reportSummary(reportReasons)}
               </p>
+              <CheckVerdicts verdicts={checkVerdicts} />
             </div>
             <DecidePhoto photoId={photo.id} />
           </li>
@@ -233,4 +247,24 @@ function reportSummary(reasons: ReportReason[]) {
   for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
   const parts = [...counts].map(([reason, n]) => REPORT_REASON_TEXT[reason] + (n > 1 ? ` (${n})` : ""));
   return `Reported ${reasons.length} ${reasons.length === 1 ? "time" : "times"}: ${parts.join(", ")}`;
+}
+
+/** Every Check Verdict kept on an item, oldest first: what the Automated Check decided at each stage, and why. */
+function CheckVerdicts({
+  verdicts,
+}: {
+  verdicts: { stage: CheckStage; outcome: ModerationStatus; reason?: string | null }[];
+}) {
+  if (verdicts.length === 0) return null;
+  return (
+    <ul aria-label="What the Automated Check said" className="flex flex-col gap-1 text-xs">
+      {verdicts.map((verdict, n) => (
+        <li key={n} className="rounded-md bg-paper px-2 py-1">
+          <span className="font-medium">{CHECK_STAGE_TEXT[verdict.stage]}:</span>{" "}
+          {MODERATION_STATUS_TEXT[verdict.outcome]}
+          {verdict.reason && `: ${verdict.reason}`}
+        </li>
+      ))}
+    </ul>
+  );
 }

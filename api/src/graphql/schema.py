@@ -23,6 +23,7 @@ from src.graphql.context import event_session, user_from_context
 from src.graphql.errors import user_message
 from src.models.enums import (
     Aspect,
+    CheckStage,
     ModerationStatus,
     ModeratorDecision,
     NotificationKind,
@@ -70,6 +71,7 @@ GQLSafetyLabel = strawberry.enum(SafetyLabel)
 GQLReportReason = strawberry.enum(ReportReason)
 GQLModeratorDecision = strawberry.enum(ModeratorDecision)
 GQLNotificationKind = strawberry.enum(NotificationKind)
+GQLCheckStage = strawberry.enum(CheckStage)
 
 # The most Photos one gallery field returns.
 MAX_GALLERY_PAGE = 50
@@ -272,11 +274,28 @@ class GQLNotification:
 
 
 @strawberry.type
+class GQLCheckVerdict:
+    """What the Automated Check decided about a Review or Photo at one stage, and why (docs/adr/0006)."""
+
+    stage: GQLCheckStage  # type: ignore[valid-type]
+    outcome: GQLModerationStatus  # type: ignore[valid-type]
+    reason: str | None
+    checked_at: datetime
+
+
+def _gql_verdicts(verdicts) -> list[GQLCheckVerdict]:
+    return [
+        GQLCheckVerdict(stage=v.stage, outcome=v.outcome, reason=v.reason, checked_at=v.checked_at) for v in verdicts
+    ]
+
+
+@strawberry.type
 class GQLQueuedReview:
-    """A Review waiting for a Moderator, with the reasons users gave when Reporting it (not who)."""
+    """A Review waiting for a Moderator: why users Reported it (not who), and the check's verdicts."""
 
     review: GQLReview
     report_reasons: list[GQLReportReason]  # type: ignore[valid-type]
+    check_verdicts: list[GQLCheckVerdict]
 
 
 @strawberry.type
@@ -286,6 +305,7 @@ class GQLQueuedPhoto:
     photo: GQLPhoto
     report_reasons: list[GQLReportReason]  # type: ignore[valid-type]
     view_url: str
+    check_verdicts: list[GQLCheckVerdict]
 
 
 @strawberry.type
@@ -686,10 +706,20 @@ class Query:
             raise GraphQLError(user_message(exc)) from None  # an expected user error: no chain to log
         return GQLModeratorQueue(
             reviews=[
-                GQLQueuedReview(review=_gql_review(q.review), report_reasons=q.report_reasons) for q in queued.reviews
+                GQLQueuedReview(
+                    review=_gql_review(q.review),
+                    report_reasons=q.report_reasons,
+                    check_verdicts=_gql_verdicts(q.check_verdicts),
+                )
+                for q in queued.reviews
             ],
             photos=[
-                GQLQueuedPhoto(photo=_gql_photo(q.photo), report_reasons=q.report_reasons, view_url=q.view_url)
+                GQLQueuedPhoto(
+                    photo=_gql_photo(q.photo),
+                    report_reasons=q.report_reasons,
+                    view_url=q.view_url,
+                    check_verdicts=_gql_verdicts(q.check_verdicts),
+                )
                 for q in queued.photos
             ],
         )
