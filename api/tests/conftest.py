@@ -120,11 +120,28 @@ class ScriptedChecker:
     def __init__(self) -> None:
         self.outcome = "APPROVED"
         self.reason: str | None = None
+        self.accuses_named_person = False  # what the check says of the text, whatever its verdict
         self.checked_texts: list[str] = []
         self.delay = 0.0
         self.photo_outcome = "APPROVED"
         self.photo_reason: str | None = None
         self.checked_photos: list[bytes] = []
+        # The second opinion's verdict (for text and Photos); None: it agrees with the first check.
+        self.second: tuple[str, str | None] | None = None
+        self.second_opinions_given: list[str | None] = []  # the first check's reason each one was told
+
+    def second_opinion_approves(self, accuses_named_person: bool = False) -> None:
+        self.second = ("APPROVED", None)
+        self.second_accuses_named_person = accuses_named_person
+
+    def second_opinion_rejects(self, reason: str) -> None:
+        self.second = ("REJECTED", reason)
+
+    def second_opinion_unsure(self, reason: str) -> None:
+        self.second = ("NEEDS_REVIEW", reason)
+
+    def second_opinion_fails(self) -> None:
+        self.second = ("UNAVAILABLE", None)
 
     def approve(self) -> None:
         self.outcome, self.reason = "APPROVED", None
@@ -132,8 +149,9 @@ class ScriptedChecker:
     def reject(self, reason: str) -> None:
         self.outcome, self.reason = "REJECTED", reason
 
-    def needs_review(self, reason: str) -> None:
+    def needs_review(self, reason: str, accuses_named_person: bool = False) -> None:
         self.outcome, self.reason = "NEEDS_REVIEW", reason
+        self.accuses_named_person = accuses_named_person
 
     def fail(self) -> None:
         self.outcome, self.reason = "UNAVAILABLE", None
@@ -154,7 +172,7 @@ class ScriptedChecker:
             raise RuntimeError("scripted surprise")
         if self.outcome == "UNAVAILABLE":
             raise CheckUnavailableError("scripted outage")
-        return Verdict(ModerationStatus(self.outcome), self.reason)
+        return Verdict(ModerationStatus(self.outcome), self.reason, self.accuses_named_person)
 
     async def check_photo(self, photo: bytes, content_type: str):
         import asyncio
@@ -167,6 +185,24 @@ class ScriptedChecker:
         if self.photo_outcome == "UNAVAILABLE":
             raise CheckUnavailableError("scripted outage")
         return Verdict(ModerationStatus(self.photo_outcome), self.photo_reason)
+
+    async def second_opinion(self, text: str, first):
+        return self._second(first)
+
+    async def second_opinion_photo(self, photo: bytes, content_type: str, first):
+        return self._second(first)
+
+    def _second(self, first):
+        from src.models.enums import ModerationStatus
+        from src.moderation.checker import CheckUnavailableError, Verdict
+
+        self.second_opinions_given.append(first.reason)
+        if self.second is None:
+            return first
+        outcome, reason = self.second
+        if outcome == "UNAVAILABLE":
+            raise CheckUnavailableError("scripted outage")
+        return Verdict(ModerationStatus(outcome), reason, getattr(self, "second_accuses_named_person", False))
 
 
 @pytest_asyncio.fixture

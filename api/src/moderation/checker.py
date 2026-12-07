@@ -12,10 +12,15 @@ from src.models.enums import ModerationStatus
 
 @dataclass(frozen=True)
 class Verdict:
-    """An Automated Check's decision: APPROVED, REJECTED or NEEDS_REVIEW, with a reason when not approved."""
+    """An Automated Check's decision: APPROVED, REJECTED or NEEDS_REVIEW, with a reason when not approved.
+
+    ``accuses_named_person``: the text accuses a named private individual of wrongdoing. Such text always goes to a
+    Moderator (docs/adr/0006): it is never approved by the check, nor given a second opinion.
+    """
 
     outcome: ModerationStatus
     reason: str | None = None
+    accuses_named_person: bool = False
 
 
 class CheckUnavailableError(Exception):
@@ -31,4 +36,12 @@ class ContentChecker(Protocol):
 
     async def check_photo(self, photo: bytes, content_type: str) -> Verdict:
         """Return a Verdict for a Photo, or raise CheckUnavailableError."""
+        ...
+
+    async def second_opinion(self, text: str, first: Verdict) -> Verdict:
+        """Look again at ``text`` the first check couldn't decide (told why), for a firmer Verdict."""
+        ...
+
+    async def second_opinion_photo(self, photo: bytes, content_type: str, first: Verdict) -> Verdict:
+        """Look again at a Photo the first check couldn't decide (told why), for a firmer Verdict."""
         ...

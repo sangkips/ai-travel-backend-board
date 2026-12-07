@@ -136,10 +136,12 @@ class PhotoService:
             return
         assert self._checker is not None, "processing Photos needs a ContentChecker"
         try:
-            verdict, cleaned = await self._screen(photo)
-            applied = await self._apply_verdict(photo_id, verdict, cleaned, now)
+            kept, verdict, cleaned = await self._screen(photo)
+            applied = await self._apply_verdict(photo_id, kept, verdict, cleaned, now)
         except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
-            if not isinstance(exc, CheckUnavailableError):
+            if isinstance(exc, CheckUnavailableError):  # retried; logged so a bad setting doesn't fail in silence
+                logger.warning("Automated Check unavailable for photo %s, will retry: %s", photo_id, exc)
+            else:
                 logger.exception("Processing failed unexpectedly for photo %s", photo_id)
             await self._photos.rollback()
             await self._record_failure_if_pending(photo_id, now)
@@ -151,15 +153,20 @@ class PhotoService:
             await self.delete_originals([photo_id])
 
     async def _apply_verdict(
-        self, photo_id: uuid.UUID, verdict: Verdict, cleaned: CleanedPhoto | None, now: datetime
+        self,
+        photo_id: uuid.UUID,
+        kept: list[tuple[CheckStage, Verdict]],
+        verdict: Verdict,
+        cleaned: CleanedPhoto | None,
+        now: datetime,
     ) -> bool:
         """Record the verdict (and keep Approved files privately) if the Photo is still Pending; commits."""
         photo = await self._photos.get_for_update(photo_id)
         if photo is None or photo.moderation_status is not ModerationStatus.PENDING:
             await self._photos.rollback()  # decided while we checked (e.g. its Review was Rejected)
             return False
-        if verdict.outcome is not ModerationStatus.APPROVED:  # kept for Moderators, committed with the decision
-            await self._photos.add_check_verdict(photo, CheckStage.FIRST_CHECK, verdict)
+        for stage, given in kept:  # kept for Moderators, committed with the decision
+            await self._photos.add_check_verdict(photo, stage, given)
         if verdict.outcome is ModerationStatus.APPROVED and cleaned is not None:
             await self._storage.publish(photo.id, cleaned.full, cleaned.thumbnail, cleaned.content_type, hidden=True)
             photo.published_at = now
@@ -190,14 +197,24 @@ class PhotoService:
             return
         await self._record_failure(photo, now)
 
-    async def _screen(self, photo: Photo) -> tuple[Verdict, CleanedPhoto | None]:
-        """Clean the upload and run the Automated Check on it."""
+    async def _screen(self, photo: Photo) -> tuple[list[tuple[CheckStage, Verdict]], Verdict, CleanedPhoto | None]:
+        """Clean the upload and run the Automated Check on it, with a second opinion if it can't decide.
+
+        Returns the Check Verdicts to keep (all but a plain first approval), the one to apply, and the cleaned files.
+        """
         assert self._checker is not None
         try:
             cleaned = await read_and_clean(self._storage, photo.id)
         except UnusableImageError as exc:
-            return Verdict(ModerationStatus.REJECTED, exc.reason), None
-        return await self._checker.check_photo(cleaned.for_check, "image/jpeg"), cleaned
+            unusable = Verdict(ModerationStatus.REJECTED, exc.reason)
+            return [(CheckStage.FIRST_CHECK, unusable)], unusable, None
+        first = await self._checker.check_photo(cleaned.for_check, "image/jpeg")
+        if first.outcome is ModerationStatus.APPROVED:
+            return [], first, cleaned
+        if first.outcome is not ModerationStatus.NEEDS_REVIEW:
+            return [(CheckStage.FIRST_CHECK, first)], first, cleaned
+        second = await self._checker.second_opinion_photo(cleaned.for_check, "image/jpeg", first)
+        return [(CheckStage.FIRST_CHECK, first), (CheckStage.SECOND_OPINION, second)], second, cleaned
 
     async def _record_failure(self, photo: Photo, now: datetime) -> None:
         retry_at = next_attempt_at(photo.created_at, photo.check_attempts + 1, now)
