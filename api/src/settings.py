@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     MODERATION_PROVIDER: Literal["fake", "gemini"] = "fake"
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str | None = None  # a current model id from Google AI Studio
+    # The model for second opinions on what GEMINI_MODEL can't decide (docs/adr/0006); unset: GEMINI_MODEL.
+    GEMINI_SECOND_OPINION_MODEL: str | None = None
 
     # Photo storage: Cloudflare R2 in production, any S3-compatible server locally.
     # Uploads land in the private incoming bucket; only Approved, cleaned Photos

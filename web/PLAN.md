@@ -126,3 +126,5 @@ Hosting and a production deploy of the web app, server-side rendering, offline s
 Four PRs (agreed 2026-12-07): 1) Check Verdicts kept and shown in the Moderator Queue, each as "<stage>: <Moderation Status>: <reason>" (stages: When posted, Second opinion, After Reports); 2) a second opinion before anything reaches a Moderator; 3) a look after Reports, which may restore an item once; 4) Moderators overturn a Rejection by the Automated Check within 30 days, from a list of them in the Queue. Seams: API tests (worker tasks with the scripted checker, the GraphQL Queue), the Gemini adapter with canned replies, and component tests for the Queue.
 
 PR 1 built: each Queue item lists its Check Verdicts, oldest first, including the check giving up after 24 hours.
+
+PR 2 built (API only): what the first check can't decide gets a second opinion; the Queue already shows it as "Second opinion: …".

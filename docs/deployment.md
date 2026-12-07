@@ -67,7 +67,7 @@ Staging and prod refuse to start unless `SECRET_KEY` in `api/.env.<env>` is at l
 
 ## Moderation
 
-`MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)).
+`MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)). Optionally set `GEMINI_SECOND_OPINION_MODEL` to a stronger model for second opinions on what `GEMINI_MODEL` can't decide; unset, the same model looks again ([ADR 0006](adr/0006-the-automated-check-decides-what-it-can-and-keeps-its-reasons.md)).
 
 ## Moderators
 

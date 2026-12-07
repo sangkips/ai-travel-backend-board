@@ -61,7 +61,10 @@ async def test_a_moderator_sees_why_the_automated_check_could_not_decide_a_revie
     review_id = await review_with_text(client)
 
     verdicts = await queued_review_verdicts(client, await sign_up_moderator(client), review_id)
-    assert verdicts == [{"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "Accuses a named guide of theft"}]
+    assert verdicts == [
+        {"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "Accuses a named guide of theft"},
+        {"stage": "SECOND_OPINION", "outcome": "NEEDS_REVIEW", "reason": "Accuses a named guide of theft"},
+    ]
 
 
 async def test_a_moderator_sees_why_the_automated_check_could_not_decide_a_photo(
@@ -74,7 +77,10 @@ async def test_a_moderator_sees_why_the_automated_check_could_not_decide_a_photo
     photo = await upload_photo(client, author, await review(client, author, place_id, safety=4), jpeg_with_location())
 
     verdicts = await queued_photo_verdicts(client, await sign_up_moderator(client), photo["id"])
-    assert verdicts == [{"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "A face is clearly visible"}]
+    assert verdicts == [
+        {"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "A face is clearly visible"},
+        {"stage": "SECOND_OPINION", "outcome": "NEEDS_REVIEW", "reason": "A face is clearly visible"},
+    ]
 
 
 async def test_the_queue_loads_every_items_check_verdicts_in_one_query_each(
@@ -122,7 +128,10 @@ async def test_a_check_that_outlives_its_lease_does_not_decide_a_review_twice(
     await slow
 
     verdicts = await queued_review_verdicts(client, await sign_up_moderator(client), review_id)
-    assert verdicts == [{"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "Unsure"}]
+    assert verdicts == [
+        {"stage": "FIRST_CHECK", "outcome": "NEEDS_REVIEW", "reason": "Unsure"},
+        {"stage": "SECOND_OPINION", "outcome": "NEEDS_REVIEW", "reason": "Unsure"},
+    ]
 
 
 async def test_a_moderator_sees_that_the_automated_check_gave_up_on_a_review(

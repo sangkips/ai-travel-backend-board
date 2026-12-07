@@ -130,3 +130,119 @@ async def test_a_photo_blocked_by_the_providers_own_filters_goes_to_a_moderator(
     checker, _ = _checker(blocked)
     verdict = await checker.check_photo(b"\xff\xd8", "image/jpeg")
     assert verdict.outcome is ModerationStatus.NEEDS_REVIEW
+
+
+async def test_a_second_opinion_is_told_what_the_first_check_said_and_asked_by_the_second_opinion_model():
+    models = StubModels(_verdict("APPROVED"))
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    checker = GeminiChecker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
+
+    verdict = await checker.second_opinion(
+        "We were nearly robbed", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure about 'robbed'")
+    )
+
+    assert verdict == Verdict(ModerationStatus.APPROVED)
+    [call] = models.calls
+    assert call["model"] == "gemini-careful-model"
+    assert "We were nearly robbed" in str(call["contents"])
+    assert "Unsure about 'robbed'" in str(call["contents"])
+    assert "second" in call["config"].system_instruction.lower()
+
+
+async def test_a_photos_second_opinion_sees_the_image_and_what_the_first_check_said():
+    # Regression guard (mutation-verified): written with the text second opinion's implementation.
+    checker, models = _checker(_verdict("REJECTED", "Shows a phone number"))
+
+    verdict = await checker.second_opinion_photo(
+        b"\xff\xd8jpeg", "image/jpeg", Verdict(ModerationStatus.NEEDS_REVIEW, "Text is hard to read")
+    )
+
+    assert verdict == Verdict(ModerationStatus.REJECTED, "Shows a phone number")
+    [call] = models.calls
+    assert call["model"] == "gemini-test-model"  # no second-opinion model configured: the same one
+    assert "Text is hard to read" in str(call["contents"])
+    [image] = [part.inline_data for part in call["contents"] if isinstance(part, types.Part) and part.inline_data]
+    assert image.data == b"\xff\xd8jpeg"
+
+
+async def test_the_configured_check_asks_the_second_opinion_model_when_one_is_set(monkeypatch):
+    import google.genai
+
+    import src.moderation
+    from src.settings import settings
+
+    models = StubModels(_verdict("APPROVED"))
+    monkeypatch.setattr(google.genai, "Client", lambda **_: SimpleNamespace(aio=SimpleNamespace(models=models)))
+    monkeypatch.setattr(settings, "MODERATION_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-fast")
+    monkeypatch.setattr(settings, "GEMINI_SECOND_OPINION_MODEL", "gemini-careful")
+    src.moderation._configured_checker.cache_clear()  # the configured check is built once per process
+    try:
+        checker = src.moderation.get_checker()
+        await checker.check("Lovely camp")
+        await checker.second_opinion("Lovely camp", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))
+    finally:
+        src.moderation._configured_checker.cache_clear()
+
+    assert [call["model"] for call in models.calls] == ["gemini-fast", "gemini-careful"]
+
+
+async def test_a_reply_saying_the_text_accuses_a_named_person_is_passed_on():
+    checker, models = _checker(_reply(json.dumps({"verdict": "APPROVED", "accuses_named_person": True})))
+
+    verdict = await checker.check("Musa at the gate is a thief")
+
+    assert verdict.accuses_named_person is True
+    schema = models.calls[0]["config"].response_json_schema
+    assert "accuses_named_person" in schema["required"]
+
+
+async def test_a_photos_second_opinion_is_judged_by_rules_for_photos():
+    # Regression guard (mutation-verified): written with the review's flag for accusations, which photos can't make.
+    checker, models = _checker(_verdict("APPROVED"))
+
+    await checker.second_opinion_photo(b"\xff\xd8", "image/jpeg", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))
+
+    instruction = models.calls[0]["config"].system_instruction
+    assert "photo" in instruction.lower()
+    assert "named private individual" not in instruction
+
+
+async def test_a_second_opinion_on_text_the_providers_filter_blocked_is_not_asked_of_the_same_model():
+    first, _ = _checker(
+        types.GenerateContentResponse(
+            prompt_feedback=types.GenerateContentResponsePromptFeedback(block_reason=types.BlockedReason.SAFETY)
+        )
+    )
+    blocked = await first.check("I was assaulted at the camp")
+    checker, models = _checker(_verdict("APPROVED"))  # no second-opinion model: the same model, the same filter
+
+    verdict = await checker.second_opinion("I was assaulted at the camp", blocked)
+
+    assert models.calls == []
+    assert verdict == blocked
+
+
+async def test_a_second_opinion_model_is_asked_about_blocked_text_without_being_told_a_moderator_will_decide():
+    first, _ = _checker(_reply("", finish=types.FinishReason.SAFETY))
+    blocked = await first.check("I was assaulted at the camp")
+    models = StubModels(_verdict("APPROVED"))
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    checker = GeminiChecker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
+
+    await checker.second_opinion("I was assaulted at the camp", blocked)
+
+    [call] = models.calls
+    assert "Moderator" not in str(call["contents"])
+    assert "safety filter" in str(call["contents"])
+
+
+async def test_an_outage_says_which_model_could_not_be_reached():
+    # Regression guard (mutation-verified): written with the warning logged for unavailable checks.
+    models = StubModels(errors.APIError(404, {"error": {"message": "model not found"}}))
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    checker = GeminiChecker(client, "gemini-fast", second_opinion_model="gemini-2.5-pr")  # type: ignore[arg-type]
+
+    with pytest.raises(CheckUnavailableError, match="gemini-2.5-pr"):
+        await checker.second_opinion("Odd place", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))

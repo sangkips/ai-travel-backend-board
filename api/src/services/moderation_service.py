@@ -36,6 +36,16 @@ CHECK_LEASE = timedelta(minutes=5)
 GAVE_UP_REASON = "The Automated Check was unavailable for 24 hours"
 
 
+ACCUSATION_REASON = "Accuses a named private person of wrongdoing: a Moderator decides"
+
+
+def _accusations_to_a_moderator(verdict: Verdict) -> Verdict:
+    """The check never approves text accusing a named private person: it Needs Review instead (docs/adr/0006)."""
+    if verdict.accuses_named_person and verdict.outcome is ModerationStatus.APPROVED:
+        return Verdict(ModerationStatus.NEEDS_REVIEW, ACCUSATION_REASON, accuses_named_person=True)
+    return verdict
+
+
 def next_attempt_at(submitted_at: datetime, attempts: int, now: datetime) -> datetime | None:
     """When to retry after the ``attempts``-th failed check, or None once a Moderator should take over."""
     if now - submitted_at >= GIVE_UP_AFTER:
@@ -74,7 +84,9 @@ class ModerationService:
         try:
             await self._decide(review)
         except Exception as exc:  # noqa: BLE001 -- any failure is retried; the 24h hand-off bounds it
-            if not isinstance(exc, CheckUnavailableError):
+            if isinstance(exc, CheckUnavailableError):  # retried; logged so a bad setting doesn't fail in silence
+                logger.warning("Automated Check unavailable for review %s, will retry: %s", review_id, exc)
+            else:
                 logger.exception("Automated Check failed unexpectedly for review %s", review_id)
             await self._reviews.rollback()  # undo any half-applied verdict
             failed = await self._reviews.get_by_id(review_id)
@@ -87,14 +99,19 @@ class ModerationService:
             await self.approve(review)
             return
         assert self._checker is not None, "checking text needs a ContentChecker"
-        verdict = await self._checker.check(review.text)
+        first = _accusations_to_a_moderator(await self._checker.check(review.text))
+        kept = [] if first.outcome is ModerationStatus.APPROVED else [(CheckStage.FIRST_CHECK, first)]
+        verdict = first
+        if first.outcome is ModerationStatus.NEEDS_REVIEW and not first.accuses_named_person:  # docs/adr/0006
+            verdict = _accusations_to_a_moderator(await self._checker.second_opinion(review.text, first))
+            kept.append((CheckStage.SECOND_OPINION, verdict))
         # A check that outlived its lease may have been overtaken by another, or a Moderator: decide only once.
         current = await self._reviews.get_for_update(review.id)
         if current is None or current.moderation_status is not ModerationStatus.PENDING:
             await self._reviews.rollback()
             return
-        if verdict.outcome is not ModerationStatus.APPROVED:  # kept for Moderators, committed with the decision
-            await self._reviews.add_check_verdict(review, CheckStage.FIRST_CHECK, verdict)
+        for stage, given in kept:  # kept for Moderators, committed with the decision
+            await self._reviews.add_check_verdict(review, stage, given)
         if verdict.outcome is ModerationStatus.APPROVED:
             await self.approve(review)
         elif verdict.outcome is ModerationStatus.REJECTED:
