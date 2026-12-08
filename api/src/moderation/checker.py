@@ -4,7 +4,7 @@ The rest of the app only knows this interface; providers live beside it and
 are chosen by ``MODERATION_PROVIDER``.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from src.models.enums import ModerationStatus, ReportReason
@@ -21,6 +21,8 @@ class Verdict:
     outcome: ModerationStatus
     reason: str | None = None
     accuses_named_person: bool = False
+    # Which (provider, model) gave it, when known: a fallback may have stood in (docs/adr/0007). Not part of equality.
+    judged_by: tuple[str, str] | None = field(default=None, compare=False)
 
 
 class CheckUnavailableError(Exception):

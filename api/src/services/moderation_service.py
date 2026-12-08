@@ -33,7 +33,7 @@ OVERTURN_WITHIN = timedelta(days=30)
 GIVE_UP_AFTER = timedelta(hours=24)
 # Wait before retry N (1-based); the last gap repeats.
 RETRY_GAPS = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2)]
-# How long a running check holds a review; longer than any provider timeout.
+# How long a running check holds a review or Photo: longer than its two stages (ModelChecker's stage_seconds each).
 CHECK_LEASE = timedelta(minutes=5)
 GAVE_UP_REASON = "The Automated Check was unavailable for 24 hours"
 

@@ -168,3 +168,16 @@ async def test_another_openai_compatible_server_with_the_same_model_id_gives_a_r
     blocked = await checker.check("I was assaulted at the camp")
     assert await checker.second_opinion("I was assaulted at the camp", blocked) == Verdict(ModerationStatus.APPROVED)
     assert len(openai_.calls) == 1
+
+
+async def test_with_strict_schemas_off_the_schema_is_still_sent_without_strict():
+    # e.g. Groq's vision models follow a schema only best-effort and refuse "strict"; our parser still checks replies.
+    completions = StubCompletions(_verdict("APPROVED"))
+    client = SimpleNamespace(base_url="https://api.groq.com/openai/v1/", chat=SimpleNamespace(completions=completions))
+    checker = ModelChecker(Judge(OpenAIAdapter(client, strict=False), "llama-vision"))  # type: ignore[arg-type]
+
+    assert await checker.check_photo(b"\xff\xd8", "image/jpeg") == Verdict(ModerationStatus.APPROVED)
+
+    json_schema = completions.calls[0]["response_format"]["json_schema"]
+    assert "strict" not in json_schema
+    assert json_schema["schema"]["properties"]["verdict"]["enum"]
