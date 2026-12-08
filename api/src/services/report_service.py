@@ -9,7 +9,7 @@ from src.models.enums import CheckStage, ModerationStatus, NotificationKind, Rep
 from src.models.notifications import Notification
 from src.models.photos import Photo
 from src.models.reviews import Review
-from src.moderation.checker import CheckUnavailableError, ContentChecker
+from src.moderation.checker import CheckUnavailableError, ContentChecker, Verdict
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.photo_repository import PhotoRepository
 from src.repositories.photo_storage_repository import PhotoStorageRepository, UploadMissingError
@@ -94,9 +94,8 @@ class ReportService:
         asked_about = await self._reports.open_on_review(review_id)
         await self._reviews.rollback()  # no transaction held open while the check thinks
         try:
-            verdict = accusations_to_a_moderator(
-                await self._checker.after_reports(text, [reason for _, reason in asked_about])
-            )
+            *earlier, last = await self._checker.after_reports(text, [reason for _, reason in asked_about])
+            verdict = accusations_to_a_moderator(last)
         except CheckUnavailableError as exc:  # not retried: it is already in the Moderator Queue
             logger.warning("Look after Reports unavailable for review %s; a Moderator decides: %s", review_id, exc)
             return
@@ -105,7 +104,8 @@ class ReportService:
         if current is None or not _owes_a_look(current) or await self._reports.open_on_review(review_id) != asked_about:
             await self._reviews.rollback()
             return
-        await self._reviews.add_check_verdict(current, CheckStage.AFTER_REPORTS, verdict)
+        for stage, look in _stages(earlier, verdict):
+            await self._reviews.add_check_verdict(current, stage, look)
         if verdict.outcome is ModerationStatus.APPROVED:
             await self._reports.resolve_for_review(current.id, datetime.utcnow())
             current.restored_by_check_at = datetime.utcnow()
@@ -157,7 +157,7 @@ class ReportService:
             logger.warning("Photo %s can't be read for its look after Reports; a Moderator decides: %r", photo_id, exc)
             return
         try:
-            verdict = await self._checker.after_reports_photo(
+            *earlier, verdict = await self._checker.after_reports_photo(
                 image.for_check, "image/jpeg", [reason for _, reason in asked_about]
             )
         except CheckUnavailableError as exc:  # not retried: it is already in the Moderator Queue
@@ -168,7 +168,8 @@ class ReportService:
         if current is None or not _owes_a_look(current) or await self._reports.open_on_photo(photo_id) != asked_about:
             await self._photos.rollback()
             return
-        await self._photos.add_check_verdict(current, CheckStage.AFTER_REPORTS, verdict)
+        for stage, look in _stages(earlier, verdict):
+            await self._photos.add_check_verdict(current, stage, look)
         if verdict.outcome is ModerationStatus.APPROVED:
             await self._reports.resolve_for_photo(current.id, datetime.utcnow())
             current.restored_by_check_at = datetime.utcnow()
@@ -196,6 +197,12 @@ class ReportService:
             await self._photos.set_moderation(current, ModerationStatus.NEEDS_REVIEW, left, commit=False)
         await self._photos.commit()
         await PhotoService(self._photos, self._reviews, self._storage).sync_files(photo_id=current.id)
+
+
+def _stages(earlier: list[Verdict], last: Verdict) -> list[tuple[CheckStage, Verdict]]:
+    """Each look after Reports with its stage: the first's, then the second opinions it got (docs/adr/0007)."""
+    looks = [*earlier, last]
+    return [(CheckStage.AFTER_REPORTS, looks[0])] + [(CheckStage.SECOND_OPINION, look) for look in looks[1:]]
 
 
 def _owes_a_look(item: Review | Photo) -> bool:

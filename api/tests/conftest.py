@@ -133,6 +133,8 @@ class ScriptedChecker:
         # The look after Reports' verdict; None: unsure, so a Moderator decides.
         self.after: tuple[str, str | None] | None = None
         self.after_reports_given: list[list[str]] = []  # the Report reasons each look was told
+        # A second look after Reports, as a second provider gives when the first is unsure (docs/adr/0007).
+        self.after_second: tuple[str, str | None] | None = None
         # An async callable run once while the next look is thinking.
         self.while_looking: Callable[[], Awaitable[None]] | None = None
 
@@ -148,6 +150,9 @@ class ScriptedChecker:
 
     def after_reports_fails(self) -> None:
         self.after = ("UNAVAILABLE", None)
+
+    def after_reports_looks_twice(self, first: tuple[str, str | None], second: tuple[str, str | None]) -> None:
+        self.after, self.after_second = first, second
 
     async def after_reports(self, text: str, reasons):
         return await self._after(reasons)
@@ -169,7 +174,10 @@ class ScriptedChecker:
         outcome, reason = scripted
         if outcome == "UNAVAILABLE":
             raise CheckUnavailableError("scripted outage")
-        return Verdict(ModerationStatus(outcome), reason, getattr(self, "after_accuses_named_person", False))
+        looks = [Verdict(ModerationStatus(outcome), reason, getattr(self, "after_accuses_named_person", False))]
+        if self.after_second is not None:
+            looks.append(Verdict(ModerationStatus(self.after_second[0]), self.after_second[1]))
+        return looks
 
     def second_opinion_approves(self, accuses_named_person: bool = False) -> None:
         self.second = ("APPROVED", None)

@@ -17,5 +17,6 @@ httpx
 taskiq~=0.13.0
 taskiq-redis~=1.2.4
 google-genai~=3.6.1
+openai~=3.59.0  # OpenAI-compatible Automated Check (docs/adr/0007)
 boto3~=1.44.17
 Pillow~=13.0.0

@@ -72,3 +72,37 @@ def test_web_origins_are_listed_without_spaces_or_a_trailing_slash():
     settings = Settings(ENVIRONMENT="dev", CORS_ORIGINS=" https://app.example.com/ ,http://localhost:5173", **DEPLOYED)
 
     assert settings.cors_origins == ["https://app.example.com", "http://localhost:5173"]
+
+
+def test_a_copy_of_env_example_starts():
+    from pathlib import Path
+
+    settings = Settings(_env_file=Path(__file__).parent.parent / ".env.example")  # type: ignore[call-arg]
+
+    assert settings.MODERATION_PROVIDER == "fake"
+
+
+def test_an_empty_base_url_means_openais_own(monkeypatch):
+    # Regression guard (mutation-verified): "" would send every request to a relative URL.
+    monkeypatch.setenv("MODERATION_PROVIDER", "openai")
+    monkeypatch.setenv("MODERATION_MODEL", "gpt-test")
+    monkeypatch.setenv("MODERATION_API_KEY", "sk-test")
+    monkeypatch.setenv("MODERATION_BASE_URL", "")
+
+    first, second = Settings(ENVIRONMENT="dev", **{**DEPLOYED, "MODERATION_PROVIDER": "openai"}).moderation_models
+
+    assert first.base_url is None
+    assert second.base_url is None
+
+
+OPENAI = {**DEPLOYED, "MODERATION_PROVIDER": "openai", "MODERATION_MODEL": "gpt-test", "MODERATION_API_KEY": "sk-1"}
+
+
+def test_a_second_opinion_from_another_server_needs_its_own_key_not_the_firsts():
+    with pytest.raises(ValueError, match="MODERATION_SECOND_OPINION_API_KEY"):
+        Settings(ENVIRONMENT="dev", **OPENAI, MODERATION_SECOND_OPINION_BASE_URL="https://api.groq.example/openai/v1")
+
+
+def test_a_base_url_for_gemini_is_refused_rather_than_ignored():
+    with pytest.raises(ValueError, match="MODERATION_BASE_URL is for openai"):
+        Settings(ENVIRONMENT="dev", **DEPLOYED, MODERATION_BASE_URL="https://proxy.internal")

@@ -46,10 +46,13 @@ class ContentChecker(Protocol):
         """Look again at a Photo the first check couldn't decide (told why), for a firmer Verdict."""
         ...
 
-    async def after_reports(self, text: str, reasons: list[ReportReason]) -> Verdict:
-        """Look again at a Review's ``text`` that Reports hid (told their reasons): Approve restores it."""
+    async def after_reports(self, text: str, reasons: list[ReportReason]) -> list[Verdict]:
+        """Look again at a Review's ``text`` that Reports hid (told their reasons): Approve restores it.
+
+        Return each look taken, in order (a second model looks if the first is unsure); the last decides.
+        """
         ...
 
-    async def after_reports_photo(self, photo: bytes, content_type: str, reasons: list[ReportReason]) -> Verdict:
-        """Look again at a Photo that Reports hid (told their reasons): Approve restores it."""
+    async def after_reports_photo(self, photo: bytes, content_type: str, reasons: list[ReportReason]) -> list[Verdict]:
+        """Look again at a Photo that Reports hid (told their reasons), as ``after_reports`` does for text."""
         ...

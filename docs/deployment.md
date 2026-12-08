@@ -67,7 +67,11 @@ Staging and prod refuse to start unless `SECRET_KEY` in `api/.env.<env>` is at l
 
 ## Moderation
 
-`MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER=gemini`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)). Optionally set `GEMINI_SECOND_OPINION_MODEL` to a stronger model for second opinions on what `GEMINI_MODEL` can't decide; unset, the same model looks again ([ADR 0006](adr/0006-the-automated-check-decides-what-it-can-and-keeps-its-reasons.md)).
+`MODERATION_PROVIDER=fake` is refused in staging and prod. Set `MODERATION_PROVIDER` (`gemini`, or `openai` for OpenAI and OpenAI-compatible servers, with `MODERATION_BASE_URL` for the latter), `MODERATION_MODEL` and `MODERATION_API_KEY`. Gemini's free tier may train on inputs: use a paid key in production ([ADR 0002](adr/0002-automated-check-before-publish.md)), and check the same of any other provider.
+
+Optionally set `MODERATION_SECOND_OPINION_MODEL` to a stronger model for second opinions on what the first can't decide, and `MODERATION_SECOND_OPINION_PROVIDER` (with its own `_MODEL`, `_API_KEY` and, for an OpenAI-compatible server, `_BASE_URL`) to ask another provider, or `MODERATION_SECOND_OPINION_BASE_URL` with its own model and key to ask another OpenAI-compatible server; unset, the same model looks again ([ADR 0006](adr/0006-the-automated-check-decides-what-it-can-and-keeps-its-reasons.md), [ADR 0007](adr/0007-the-automated-check-is-not-tied-to-one-ai-provider.md)). OpenAI-compatible requests use each model's default temperature (reasoning models refuse any other) and strict JSON schemas; a server that can't do strict schemas answers 400, logged as an unavailable check naming the model. The prompts were written against Gemini: try another provider on known Reviews and Photos in staging before production.
+
+**Upgrading from `GEMINI_*` (once, per environment):** rename `GEMINI_MODEL` → `MODERATION_MODEL`, `GEMINI_API_KEY` → `MODERATION_API_KEY`, `GEMINI_SECOND_OPINION_MODEL` → `MODERATION_SECOND_OPINION_MODEL`. Until then the old names still work with `MODERATION_PROVIDER=gemini`.
 
 ## Moderators
 
