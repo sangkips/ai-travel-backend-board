@@ -249,18 +249,18 @@ async def test_an_outage_says_which_model_could_not_be_reached():
         await checker.second_opinion("Odd place", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))
 
 
-async def test_a_look_after_reports_is_told_the_report_reasons_and_asked_by_the_second_opinion_model():
+async def test_a_look_after_reports_is_told_the_report_reasons_and_asked_by_the_first_model():
     from src.models.enums import ReportReason
 
     models = StubModels(_verdict("APPROVED"))
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
     checker = gemini_checker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
 
-    verdict = await checker.after_reports("Quiet beach", [ReportReason.SPAM, ReportReason.ABUSIVE])
+    [verdict] = await checker.after_reports("Quiet beach", [ReportReason.SPAM, ReportReason.ABUSIVE])
 
     assert verdict == Verdict(ModerationStatus.APPROVED)
     [call] = models.calls
-    assert call["model"] == "gemini-careful-model"
+    assert call["model"] == "gemini-test-model"  # a fresh judgement, not doubt (docs/adr/0007)
     assert "Quiet beach" in str(call["contents"])
     assert "spam" in str(call["contents"]).lower()
     assert "abusive" in str(call["contents"]).lower()
@@ -274,7 +274,7 @@ async def test_a_photos_look_after_reports_sees_the_image_and_report_reasons_und
 
     checker, models = _checker(_verdict("REJECTED", "Nudity"))
 
-    verdict = await checker.after_reports_photo(b"\xff\xd8jpeg", "image/jpeg", [ReportReason.EXPLICIT])
+    [verdict] = await checker.after_reports_photo(b"\xff\xd8jpeg", "image/jpeg", [ReportReason.EXPLICIT])
 
     assert verdict == Verdict(ModerationStatus.REJECTED, "Nudity")
     [call] = models.calls

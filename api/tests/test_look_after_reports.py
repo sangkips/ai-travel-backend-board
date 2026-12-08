@@ -248,3 +248,42 @@ async def test_a_reported_photo_whose_files_are_missing_waits_for_a_moderator_an
     assert checker.after_reports_given == []
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any(photo["id"] in w and "a Moderator decides" in w for w in warnings), warnings
+
+
+async def test_when_a_second_model_looks_after_reports_both_verdicts_are_kept_and_the_last_decides(
+    client: httpx.AsyncClient, checker: ScriptedChecker
+):
+    # docs/adr/0006: every verdict of a look after Reports is kept; 0007: a second model looks if the first is unsure.
+    review_id, _, author = await posted_review(client, "Best rates at Sunny Lodge, book now")
+    checker.after_reports_looks_twice(("NEEDS_REVIEW", "Can't tell if it is an ad"), ("REJECTED", "Advertising"))
+
+    await hidden_by_reports(client, review_id)
+
+    mine = await data(client, "{ myReviews { id moderationStatus } }", token=author)
+    assert {"id": review_id, "moderationStatus": "REJECTED"} in mine["myReviews"]
+    moderator = await sign_up_moderator(client)
+    from tests.test_overturn_rejections import rejected_review
+
+    found = await rejected_review(client, moderator, review_id)
+    assert found is not None
+    assert found["checkVerdicts"] == [
+        {"stage": "AFTER_REPORTS", "outcome": "NEEDS_REVIEW", "reason": "Can't tell if it is an ad"},
+        {"stage": "SECOND_OPINION", "outcome": "REJECTED", "reason": "Advertising"},
+    ]
+
+
+async def test_both_looks_at_a_reported_photo_are_kept_for_the_moderator(
+    client: httpx.AsyncClient, checker: ScriptedChecker, storage
+):
+    # Regression guard (mutation-verified): the Photo's look stores its verdicts apart from the Review's.
+    from tests.test_photo_reports import published_photo
+
+    photo, _, _ = await published_photo(client)
+    checker.after_reports_looks_twice(("NEEDS_REVIEW", "Too dark to tell"), ("NEEDS_REVIEW", "Still too dark"))
+
+    await photo_hidden_by_reports(client, photo["id"])
+
+    assert await queued_photo_verdicts(client, await sign_up_moderator(client), photo["id"]) == [
+        {"stage": "AFTER_REPORTS", "outcome": "NEEDS_REVIEW", "reason": "Too dark to tell"},
+        {"stage": "SECOND_OPINION", "outcome": "NEEDS_REVIEW", "reason": "Still too dark"},
+    ]

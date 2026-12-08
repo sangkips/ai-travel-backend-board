@@ -2,28 +2,51 @@
 
 from functools import cache
 
+from src.moderation.adapter import ModelAdapter
 from src.moderation.checker import ContentChecker
-from src.settings import settings
+from src.settings import ModerationModel, settings
+
+# Requests must finish well inside the check lease (ModerationService.CHECK_LEASE).
+_TIMEOUT_SECONDS = 60
 
 
 @cache
 def _configured_checker() -> ContentChecker:
-    if settings.MODERATION_PROVIDER == "gemini":
+    if settings.MODERATION_PROVIDER == "fake":
+        from src.moderation.fake import ApproveEverything
+
+        return ApproveEverything()
+
+    from src.moderation.model_checker import Judge, ModelChecker
+
+    first, second = settings.moderation_models
+    first_adapter = _adapter(first)
+    reaches_the_same = (second.provider, second.api_key, second.base_url) == (
+        first.provider,
+        first.api_key,
+        first.base_url,
+    )
+    second_adapter = first_adapter if reaches_the_same else _adapter(second)
+    return ModelChecker(Judge(first_adapter, first.model), Judge(second_adapter, second.model))
+
+
+def _adapter(model: ModerationModel) -> ModelAdapter:
+    if model.provider == "gemini":
         from google import genai
         from google.genai import types
 
-        from src.moderation.gemini import gemini_checker
+        from src.moderation.gemini import GeminiAdapter
 
-        # Both are enforced by Settings when the provider is gemini.
-        assert settings.GEMINI_API_KEY
-        assert settings.GEMINI_MODEL
-        # Requests must finish well inside the check lease (ModerationService.CHECK_LEASE).
-        client = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=60_000))
-        return gemini_checker(client, settings.GEMINI_MODEL, second_opinion_model=settings.GEMINI_SECOND_OPINION_MODEL)
+        options = types.HttpOptions(timeout=_TIMEOUT_SECONDS * 1000)
+        return GeminiAdapter(genai.Client(api_key=model.api_key, http_options=options))
 
-    from src.moderation.fake import ApproveEverything
+    from openai import AsyncOpenAI
 
-    return ApproveEverything()
+    from src.moderation.openai_compatible import OpenAIAdapter
+
+    # No retries: a failed check is retried by the worker, with backoff (docs/adr/0003).
+    client = AsyncOpenAI(api_key=model.api_key, base_url=model.base_url, timeout=_TIMEOUT_SECONDS, max_retries=0)
+    return OpenAIAdapter(client)
 
 
 def get_checker() -> ContentChecker:

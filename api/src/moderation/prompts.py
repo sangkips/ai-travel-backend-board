@@ -76,6 +76,9 @@ AFTER_REPORTS = (
 wrongdoing, or if you genuinely cannot tell."""
 )
 PHOTO_AFTER_REPORTS = _AFTER_REPORTS + " Reply NEEDS_REVIEW only if you genuinely cannot tell."
+# When the first provider is unsure after Reports, a second provider looks too (docs/adr/0007).
+SECOND_OPINION_AFTER_REPORTS = _SECOND_LOOK + AFTER_REPORTS
+PHOTO_SECOND_OPINION_AFTER_REPORTS = _SECOND_LOOK + PHOTO_AFTER_REPORTS
 
 # How each Report reason is put to the model.
 _REPORT_REASON_TEXT = {

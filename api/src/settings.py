@@ -1,8 +1,21 @@
 import os
+from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlparse, urlsplit, urlunparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AIProvider = Literal["gemini", "openai"]
+
+
+@dataclass(frozen=True)
+class ModerationModel:
+    """A model the Automated Check asks, and how to reach it (docs/adr/0007)."""
+
+    provider: AIProvider
+    model: str
+    api_key: str
+    base_url: str | None = None  # OpenAI-compatible servers other than OpenAI's
 
 
 def get_env_file():
@@ -59,11 +72,20 @@ class Settings(BaseSettings):
     # Empty: no cross-origin calls (the web app's dev server proxies instead).
     CORS_ORIGINS: str = ""
 
-    # Automated Check (docs/adr/0002). "fake" approves everything: dev/test only.
-    MODERATION_PROVIDER: Literal["fake", "gemini"] = "fake"
+    # Automated Check (docs/adr/0002, 0007). "fake" approves everything: dev/test only.
+    MODERATION_PROVIDER: Literal["fake"] | AIProvider = "fake"
+    MODERATION_MODEL: str | None = None  # a current model id from the provider
+    MODERATION_API_KEY: str | None = None
+    MODERATION_BASE_URL: str | None = None  # openai only: another OpenAI-compatible server; unset: OpenAI's
+    # Second opinions, asked only when the first model is unsure (docs/adr/0006, 0007). Each unset: the first's
+    # (the key and base URL only when the provider is the same; another provider needs its own model and key).
+    MODERATION_SECOND_OPINION_PROVIDER: AIProvider | None = None
+    MODERATION_SECOND_OPINION_MODEL: str | None = None
+    MODERATION_SECOND_OPINION_API_KEY: str | None = None
+    MODERATION_SECOND_OPINION_BASE_URL: str | None = None
+    # Before docs/adr/0007; still read when MODERATION_PROVIDER=gemini and the MODERATION_* ones are unset.
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str | None = None  # a current model id from Google AI Studio
-    # The model for second opinions on what GEMINI_MODEL can't decide (docs/adr/0006); unset: GEMINI_MODEL.
+    GEMINI_MODEL: str | None = None
     GEMINI_SECOND_OPINION_MODEL: str | None = None
 
     # Photo storage: Cloudflare R2 in production, any S3-compatible server locally.
@@ -91,9 +113,57 @@ class Settings(BaseSettings):
             )
         self.cors_origins  # noqa: B018  (refuse a malformed CORS_ORIGINS at startup, with a clear message)
         if self.MODERATION_PROVIDER == "fake" and self.ENVIRONMENT in ("staging", "prod"):
-            raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini in staging/prod")
-        if self.MODERATION_PROVIDER == "gemini" and not (self.GEMINI_API_KEY and self.GEMINI_MODEL):
-            raise ValueError("MODERATION_PROVIDER=gemini needs GEMINI_API_KEY and GEMINI_MODEL")
+            raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini or openai in staging/prod")
+        if self.MODERATION_PROVIDER != "fake":
+            self.moderation_models  # noqa: B018  (refuse an incomplete one at startup, with a clear message)
+
+    @property
+    def moderation_models(self) -> tuple[ModerationModel, ModerationModel]:
+        """The models the Automated Check asks first, and for second opinions (the same model if none is set)."""
+        provider = self.MODERATION_PROVIDER
+        if provider == "fake":
+            raise ValueError("MODERATION_PROVIDER=fake asks no model")
+        legacy = provider == "gemini"
+        model = self.MODERATION_MODEL or (self.GEMINI_MODEL if legacy else None)
+        api_key = self.MODERATION_API_KEY or (self.GEMINI_API_KEY if legacy else None)
+        if not (model and api_key):
+            raise ValueError(f"MODERATION_PROVIDER={provider} needs MODERATION_MODEL and MODERATION_API_KEY")
+        for name, url, its_provider in (
+            ("MODERATION_BASE_URL", self.MODERATION_BASE_URL, provider),
+            (
+                "MODERATION_SECOND_OPINION_BASE_URL",
+                self.MODERATION_SECOND_OPINION_BASE_URL,
+                self.MODERATION_SECOND_OPINION_PROVIDER or provider,
+            ),
+        ):
+            if url and its_provider == "gemini":
+                raise ValueError(f"{name} is for openai (OpenAI-compatible servers): Gemini would ignore it")
+        first = ModerationModel(provider, model, api_key, self.MODERATION_BASE_URL)
+
+        second_provider = self.MODERATION_SECOND_OPINION_PROVIDER or provider
+        second_model = self.MODERATION_SECOND_OPINION_MODEL or (self.GEMINI_SECOND_OPINION_MODEL if legacy else None)
+        second_base_url = self.MODERATION_SECOND_OPINION_BASE_URL
+        if second_provider == provider and second_base_url in (None, self.MODERATION_BASE_URL):
+            # The same server: its model and key are the defaults.
+            return first, ModerationModel(
+                provider,
+                second_model or model,
+                self.MODERATION_SECOND_OPINION_API_KEY or api_key,
+                self.MODERATION_BASE_URL,
+            )
+        # Another server: never send it the first's key (nor assume it serves the first's model).
+        if not (self.MODERATION_SECOND_OPINION_MODEL and self.MODERATION_SECOND_OPINION_API_KEY):
+            raise ValueError(
+                "A second opinion from another provider or server needs MODERATION_SECOND_OPINION_MODEL"
+                " and MODERATION_SECOND_OPINION_API_KEY"
+            )
+        second = ModerationModel(
+            second_provider,
+            self.MODERATION_SECOND_OPINION_MODEL,
+            self.MODERATION_SECOND_OPINION_API_KEY,
+            second_base_url,
+        )
+        return first, second
 
     @property
     def cors_origins(self) -> list[str]:
@@ -104,6 +174,7 @@ class Settings(BaseSettings):
         env_file=get_env_file(),
         env_file_encoding="utf-8",
         extra="ignore",
+        env_ignore_empty=True,  # `NAME=` (as .env.example lists optional ones) means unset, not ""
     )
 
 

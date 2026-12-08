@@ -23,7 +23,7 @@ class Filtered:
 class ModelAdapter(Protocol):
     """Sends one request to a provider's model and returns its reply."""
 
-    provider: str  # e.g. "gemini": the same provider and model share one safety filter
+    provider: str  # e.g. "gemini", or "openai:<base URL>": the same provider and model share one safety filter
 
     async def judge(self, model: str, rules: str, parts: list[Part], schema: dict) -> str | None | Filtered:
         """Ask ``model`` to judge ``parts`` under ``rules`` (its system instruction), replying JSON in ``schema``.
