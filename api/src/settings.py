@@ -6,16 +6,19 @@ from urllib.parse import urlparse, urlsplit, urlunparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AIProvider = Literal["gemini", "openai"]
+FallbackProvider = Literal["groq", "cohere"]
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"  # OpenAI-compatible
 
 
 @dataclass(frozen=True)
 class ModerationModel:
     """A model the Automated Check asks, and how to reach it (docs/adr/0007)."""
 
-    provider: AIProvider
+    provider: AIProvider | FallbackProvider
     model: str
     api_key: str
     base_url: str | None = None  # OpenAI-compatible servers other than OpenAI's
+    strict_schema: bool = True  # OpenAI-compatible: False for models that follow a schema only best-effort
 
 
 def get_env_file():
@@ -87,6 +90,13 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str | None = None
     GEMINI_SECOND_OPINION_MODEL: str | None = None
+    # Fallbacks, asked in order at any stage when a model can't be had (docs/adr/0007), e.g. "groq,cohere".
+    MODERATION_FALLBACKS: str = ""
+    GROQ_API_KEY: str | None = None
+    GROQ_MODEL: str | None = None
+    GROQ_STRICT_SCHEMA: bool = False  # strict JSON schemas work on some Groq models only (e.g. gpt-oss)
+    COHERE_API_KEY: str | None = None
+    COHERE_MODEL: str | None = None  # a vision model (e.g. Command A Vision) can judge Photos too
 
     # Photo storage: Cloudflare R2 in production, any S3-compatible server locally.
     # Uploads land in the private incoming bucket; only Approved, cleaned Photos
@@ -116,6 +126,7 @@ class Settings(BaseSettings):
             raise ValueError("MODERATION_PROVIDER=fake approves everything; set gemini or openai in staging/prod")
         if self.MODERATION_PROVIDER != "fake":
             self.moderation_models  # noqa: B018  (refuse an incomplete one at startup, with a clear message)
+            self.moderation_fallbacks  # noqa: B018
 
     @property
     def moderation_models(self) -> tuple[ModerationModel, ModerationModel]:
@@ -164,6 +175,25 @@ class Settings(BaseSettings):
             second_base_url,
         )
         return first, second
+
+    @property
+    def moderation_fallbacks(self) -> list[ModerationModel]:
+        """The models asked, in order, when one can't be had: ``MODERATION_FALLBACKS``, e.g. "groq,cohere"."""
+        fallbacks = []
+        for name in (n.strip() for n in self.MODERATION_FALLBACKS.split(",") if n.strip()):
+            if name == "groq":
+                model, api_key = self.GROQ_MODEL, self.GROQ_API_KEY
+            elif name == "cohere":
+                model, api_key = self.COHERE_MODEL, self.COHERE_API_KEY
+            else:
+                raise ValueError(f"MODERATION_FALLBACKS: unknown provider {name!r} (groq, cohere)")
+            if not (model and api_key):
+                raise ValueError(f"MODERATION_FALLBACKS={name} needs {name.upper()}_MODEL and {name.upper()}_API_KEY")
+            if name == "groq":
+                fallbacks.append(ModerationModel("groq", model, api_key, GROQ_BASE_URL, self.GROQ_STRICT_SCHEMA))
+            else:
+                fallbacks.append(ModerationModel("cohere", model, api_key))
+        return fallbacks
 
     @property
     def cors_origins(self) -> list[str]:

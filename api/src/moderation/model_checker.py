@@ -1,7 +1,9 @@
 """The Automated Check, asked of a model through a provider's adapter (docs/adr/0007)."""
 
+import asyncio
 import logging
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 from src.models.enums import ModerationStatus, ReportReason
 from src.moderation.adapter import Filtered, Image, ModelAdapter, Part
@@ -38,9 +40,21 @@ class Judge:
 class ModelChecker:
     """Screens review text (``RULES``) and Photos (``PHOTO_RULES``) with a model; ``second`` looks when it is unsure."""
 
-    def __init__(self, first: Judge, second: Judge | None = None) -> None:
+    def __init__(
+        self,
+        first: Judge,
+        second: Judge | None = None,
+        fallbacks: Sequence[Judge] = (),
+        stage_seconds: float = 120,
+    ) -> None:
+        """``stage_seconds``: the most one stage (a check, a second opinion, a look) may take, fallbacks included.
+
+        A check claims its item for ModerationService.CHECK_LEASE and may take two stages: both must fit.
+        """
         self._first = first
         self._second = second or first
+        self._fallbacks = tuple(fallbacks)  # asked in order when a model can't be had, at every stage
+        self._stage_seconds = stage_seconds
 
     async def check(self, text: str) -> Verdict:
         """Return the model's Verdict on review ``text``; raise CheckUnavailableError if it can't be had."""
@@ -93,7 +107,7 @@ class ModelChecker:
 
     def _blocked_again(self, first: Verdict) -> bool:
         """Whether a second opinion would only hit the provider's filter again (the same model blocked the first)."""
-        return first.reason == PROVIDER_FILTERED and self._same_judge
+        return first.reason == PROVIDER_FILTERED and self._asked_again(first)
 
     async def _second_look_after_reports(
         self, look: Verdict, rules: str, parts: list[Part], schema: dict = RESPONSE_SCHEMA
@@ -111,22 +125,46 @@ class ModelChecker:
         An accusation against a named private person goes to a Moderator as it is (docs/adr/0006).
         """
         unsure = look.outcome is ModerationStatus.NEEDS_REVIEW and not look.accuses_named_person
-        return unsure and not self._same_judge
+        return unsure and not self._asked_again(look)
 
-    @property
-    def _same_judge(self) -> bool:
-        """Whether second looks go to the very model that took the first (compared by name, whatever the client)."""
-        return (self._second.adapter.provider, self._second.model) == (self._first.adapter.provider, self._first.model)
+    def _asked_again(self, verdict: Verdict) -> bool:
+        """Whether a second look would go to the very model that gave ``verdict`` (by name, whatever the client).
+
+        Usually the first model; a fallback if the first couldn't be had.
+        """
+        return (verdict.judged_by or _identity(self._first)) == _identity(self._second)
 
     async def _ask(self, judge: Judge, rules: str, parts: list[Part], schema: dict = RESPONSE_SCHEMA) -> Verdict:
+        """``judge``'s Verdict, or, if it can't be had, the first fallback's that can; else CheckUnavailableError."""
+        try:
+            async with asyncio.timeout(self._stage_seconds):
+                return await self._ask_in_turn(judge, rules, parts, schema)
+        except TimeoutError as exc:
+            raise CheckUnavailableError(f"{judge.model} and its fallbacks ran out of time") from exc
+
+    async def _ask_in_turn(self, judge: Judge, rules: str, parts: list[Part], schema: dict) -> Verdict:
+        for fallback in self._fallbacks:
+            try:
+                return await self._ask_one(judge, rules, parts, schema)
+            except CheckUnavailableError as exc:
+                logger.warning("Automated Check falling back to %s: %s", fallback.model, exc)
+                judge = fallback
+        return await self._ask_one(judge, rules, parts, schema)
+
+    async def _ask_one(self, judge: Judge, rules: str, parts: list[Part], schema: dict) -> Verdict:
         reply = await judge.adapter.judge(judge.model, rules, parts, schema)
         # An honest account of a crime can trip a provider filter: a person decides, not the filter.
         if isinstance(reply, Filtered):
-            return Verdict(ModerationStatus.NEEDS_REVIEW, PROVIDER_FILTERED)
+            return Verdict(ModerationStatus.NEEDS_REVIEW, PROVIDER_FILTERED, judged_by=_identity(judge))
         try:
-            return parse(reply)
+            return replace(parse(reply), judged_by=_identity(judge))
         except CheckUnavailableError as exc:
             raise CheckUnavailableError(f"{judge.model}: {exc}") from exc
+
+
+def _identity(judge: Judge) -> tuple[str, str]:
+    """A model as its safety filter sees it: the same provider (and server) and model share one."""
+    return (judge.adapter.provider, judge.model)
 
 
 def _review(text: str) -> str:
