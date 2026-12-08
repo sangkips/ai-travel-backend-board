@@ -8,7 +8,8 @@ from google.genai import errors, types
 
 from src.models.enums import ModerationStatus
 from src.moderation.checker import CheckUnavailableError, Verdict
-from src.moderation.gemini import GeminiChecker
+from src.moderation.gemini import gemini_checker
+from src.moderation.model_checker import ModelChecker
 
 
 class StubModels:
@@ -23,10 +24,10 @@ class StubModels:
         return self.reply
 
 
-def _checker(reply: types.GenerateContentResponse | Exception) -> tuple[GeminiChecker, StubModels]:
+def _checker(reply: types.GenerateContentResponse | Exception) -> tuple[ModelChecker, StubModels]:
     models = StubModels(reply)
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
-    return GeminiChecker(client, "gemini-test-model"), models  # type: ignore[arg-type]
+    return gemini_checker(client, "gemini-test-model"), models  # type: ignore[arg-type]
 
 
 def _reply(text: str, finish: types.FinishReason = types.FinishReason.STOP) -> types.GenerateContentResponse:
@@ -135,7 +136,7 @@ async def test_a_photo_blocked_by_the_providers_own_filters_goes_to_a_moderator(
 async def test_a_second_opinion_is_told_what_the_first_check_said_and_asked_by_the_second_opinion_model():
     models = StubModels(_verdict("APPROVED"))
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
-    checker = GeminiChecker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
+    checker = gemini_checker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
 
     verdict = await checker.second_opinion(
         "We were nearly robbed", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure about 'robbed'")
@@ -229,7 +230,7 @@ async def test_a_second_opinion_model_is_asked_about_blocked_text_without_being_
     blocked = await first.check("I was assaulted at the camp")
     models = StubModels(_verdict("APPROVED"))
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
-    checker = GeminiChecker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
+    checker = gemini_checker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
 
     await checker.second_opinion("I was assaulted at the camp", blocked)
 
@@ -242,7 +243,7 @@ async def test_an_outage_says_which_model_could_not_be_reached():
     # Regression guard (mutation-verified): written with the warning logged for unavailable checks.
     models = StubModels(errors.APIError(404, {"error": {"message": "model not found"}}))
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
-    checker = GeminiChecker(client, "gemini-fast", second_opinion_model="gemini-2.5-pr")  # type: ignore[arg-type]
+    checker = gemini_checker(client, "gemini-fast", second_opinion_model="gemini-2.5-pr")  # type: ignore[arg-type]
 
     with pytest.raises(CheckUnavailableError, match="gemini-2.5-pr"):
         await checker.second_opinion("Odd place", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))
@@ -253,7 +254,7 @@ async def test_a_look_after_reports_is_told_the_report_reasons_and_asked_by_the_
 
     models = StubModels(_verdict("APPROVED"))
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
-    checker = GeminiChecker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
+    checker = gemini_checker(client, "gemini-test-model", second_opinion_model="gemini-careful-model")  # type: ignore[arg-type]
 
     verdict = await checker.after_reports("Quiet beach", [ReportReason.SPAM, ReportReason.ABUSIVE])
 
@@ -269,7 +270,7 @@ async def test_a_look_after_reports_is_told_the_report_reasons_and_asked_by_the_
 async def test_a_photos_look_after_reports_sees_the_image_and_report_reasons_under_the_photo_rules():
     # Regression guard (mutation-verified): written with the text look's implementation.
     from src.models.enums import ReportReason
-    from src.moderation.gemini import PHOTO_RULES
+    from src.moderation.prompts import PHOTO_RULES
 
     checker, models = _checker(_verdict("REJECTED", "Nudity"))
 
@@ -282,3 +283,29 @@ async def test_a_photos_look_after_reports_sees_the_image_and_report_reasons_und
     assert image.data == b"\xff\xd8jpeg"
     assert call["config"].system_instruction.startswith(PHOTO_RULES)
     assert "reported" in call["config"].system_instruction.lower()
+
+
+async def test_an_unusable_reply_says_which_model_sent_it():
+    models = StubModels(_reply("Sure! Looks fine to me."))
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    checker = gemini_checker(client, "gemini-fast", second_opinion_model="gemini-chatty")  # type: ignore[arg-type]
+
+    with pytest.raises(CheckUnavailableError, match="gemini-chatty"):
+        await checker.second_opinion("Odd place", Verdict(ModerationStatus.NEEDS_REVIEW, "Unsure"))
+
+
+async def test_a_second_opinion_through_another_client_of_the_same_model_is_not_asked_about_blocked_text():
+    from src.moderation.gemini import GeminiAdapter
+    from src.moderation.model_checker import Judge
+
+    first, _ = _checker(_reply("", finish=types.FinishReason.SAFETY))
+    blocked = await first.check("I was assaulted at the camp")
+    models = StubModels(_verdict("APPROVED"))
+    client = SimpleNamespace(aio=SimpleNamespace(models=models))
+    checker = ModelChecker(
+        Judge(GeminiAdapter(client), "gemini-test-model"),  # type: ignore[arg-type]
+        Judge(GeminiAdapter(client), "gemini-test-model"),  # type: ignore[arg-type]
+    )
+
+    assert await checker.second_opinion("I was assaulted at the camp", blocked) == blocked
+    assert models.calls == []
